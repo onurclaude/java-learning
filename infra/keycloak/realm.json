@@ -23,7 +23,12 @@
           "value": "learner",
           "temporary": false
         }
-      ]
+      ],
+      "firstName": "Lab",
+      "lastName": "Learner",
+      "email": "learner@example.invalid",
+      "emailVerified": true,
+      "requiredActions": []
     }
   ]
 }
