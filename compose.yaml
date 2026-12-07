@@ -91,7 +91,7 @@ services:
     image: grafana/loki:3.4.2
     command: ["-config.file=/etc/loki/local-config.yaml"]
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.124.0
+    image: otel/opentelemetry-collector-contrib:0.123.0
     command: ["--config=/etc/otel/config.yml"]
     volumes:
       - ./infra/otel/collector.yml:/etc/otel/config.yml:ro
