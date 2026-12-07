@@ -1,0 +1,51 @@
+spring:
+  application:
+    name: api-gateway
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${JWT_ISSUER:http://localhost:8180/realms/lab}
+          jwk-set-uri: ${JWT_JWKS:http://localhost:8180/realms/lab/protocol/openid-connect/certs}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      timeout: 500ms
+  cloud:
+    gateway:
+      httpclient:
+        connect-timeout: 1000
+        response-timeout: 5s
+      routes:
+        - id: order
+          uri: ${ORDER_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/orders,/api/orders/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 100
+                redis-rate-limiter.burstCapacity: 200
+                key-resolver: "#{@userKeyResolver}"
+        - id: product
+          uri: ${PRODUCT_URL:http://localhost:8082}
+          predicates:
+            - Path=/api/products,/api/products/**
+        - id: payment
+          uri: ${PAYMENT_URL:http://localhost:8083}
+          predicates:
+            - Path=/api/payments,/api/payments/**
+server:
+  port: 8080
+  shutdown: graceful
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+  server:
+    port: 8089

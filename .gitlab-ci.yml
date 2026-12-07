@@ -1,0 +1,46 @@
+stages: [test, image, deploy]
+variables:
+  MAVEN_OPTS: "-Dmaven.repo.local=.m2/repository"
+test:
+  stage: test
+  image: maven:3.9.9-eclipse-temurin-21
+  script:
+    - mvn -B verify
+  cache:
+    paths: [.m2/repository]
+  artifacts:
+    when: always
+    reports:
+      junit: "**/target/surefire-reports/TEST-*.xml"
+image:
+  stage: image
+  image: docker:27-cli
+  services:
+    - name: docker:27-dind
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+  parallel:
+    matrix:
+      - MODULE: [api-gateway, order-service, product-service, payment-service]
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - docker build --build-arg MODULE="$MODULE" -t "$CI_REGISTRY_IMAGE/$MODULE:$CI_COMMIT_SHA" .
+    - docker push "$CI_REGISTRY_IMAGE/$MODULE:$CI_COMMIT_SHA"
+deploy:
+  stage: deploy
+  tags: [lab-shell]
+  environment:
+    name: learning
+  resource_group: learning
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: manual
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - export IMAGE_PREFIX="$CI_REGISTRY_IMAGE" IMAGE_TAG="$CI_COMMIT_SHA"
+    - docker compose config --quiet
+    - docker compose pull
+    - docker compose up -d --no-build --remove-orphans
+    - bash scripts/smoke.sh
+

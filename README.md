@@ -1,3 +1,76 @@
-# Java Learning
+# Java Learning – Microservices Lab
 
-Production-style Java microservices learning lab. Docker Compose, no Kubernetes or service mesh.
+Java 21 / Spring Boot 3.4 / Maven / Docker Compose. Kubernetes, Istio, Eureka yok.
+Bu bir eğitim ortamıdır; gerçek ödeme, HA veya güvenli internet deployment'ı değildir.
+
+## Başlat
+
+```bash
+git clone https://github.com/onurclaude/java-learning.git
+cd java-learning
+docker compose up -d --build
+docker compose ps
+bash scripts/smoke.sh
+```
+
+Docker Desktop / Compose v2; smoke için Bash, curl ve Python 3 gerekir (Windows: WSL/Git Bash).
+İlk build internetten image ve dependency indirir. Uygulamalar 8080 gateway dışında host'a açılmaz; bütün yayınlanan portlar loopback'e bağlı.
+Docker'a yaklaşık 8–12 GB RAM ayırmak iyi bir başlangıçtır.
+
+| Arayüz | URL |
+|---|---|
+| Gateway | http://localhost:8080 |
+| Keycloak | http://localhost:8180 (admin/admin) |
+| Jaeger | http://localhost:16686 |
+| Prometheus | http://localhost:9090 |
+| Grafana | http://localhost:3000 (admin/admin) |
+
+## Sipariş
+
+```bash
+TOKEN=$(curl -fsS http://localhost:8180/realms/lab/protocol/openid-connect/token \
+ -d 'grant_type=password&client_id=lab-cli&username=learner&password=learner' | python3 -c 'import json,sys;print(json.load(sys.stdin)["access_token"])')
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/products/1
+curl -X POST http://localhost:8080/api/orders -H "Authorization: Bearer $TOKEN" \
+ -H "Content-Type: application/json" -H "Idempotency-Key: order-001" -H "X-Correlation-ID: demo-001" \
+ -d '{"productId":1,"quantity":1,"simulateDecline":false}'
+# Response 202 + orderId. Replace ID in GET:
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/orders/ID
+```
+
+Akış: Gateway -> Order -> Product (Feign, sadece katalog/price) -> Order DB + Outbox -> Kafka -> Product reserve -> Payment -> Order confirmation.
+Ödeme reddinde Product reservation release -> Order CANCELLED. Kafka key orderId; her servis ayrı consumer group. Payment gerçek ödeme yapmaz.
+
+## Öğrenme notları
+
+- Her servis kendi PostgreSQL'ini kullanır; Flyway migration, HikariCP. SQL atomic stock update, unique key ile idempotency, row lock ile state transition. Para integer minor unit. DB transaction sırasında HTTP çağrısı yapılmaz.
+- Ports & adapters: application port interfaces, domain event/state, HTTP/Kafka inbound adapter, JDBC/Redis/Feign outbound adapter. Framework bağımlılıkları application katmanında bilinçli olarak tutuldu; tam framework-free hexagonal değil.
+- Transactional outbox tüm servislerde yerel business transaction ile yazılır; polling relay Kafka ack'ten sonra published_at günceller. Crash aralığında duplicate mümkündür; business idempotency gerekir. Debezium CDC henüz kullanılmıyor.
+- CQRS-lite: orders write model, order_view read projection, aynı DB/transaction. Ayrı read DB veya async projection yok.
+- Redis cache-aside: immutable olmayan katalog verisi, TTL + jitter, JVM içi striped lock, update sonrası eviction ve DB fallback. Stok DB'den okunur. Çok instance için distributed single-flight yok; failed eviction ve cross-instance race TTL boyunca stale veri bırakabilir.
+- TraceID/SpanID OpenTelemetry Java agent ile W3C traceparent; outbox trace context DB'ye yazılır, relay span parent'ını geri yükler. CorrelationID Gateway'de başlar veya geçerli client değeri korunur; Kafka event payload'da taşınır. TraceID ve correlation ID farklı amaç taşır.
+- Resilience4j circuit breaker, Feign connect/read timeout, gateway Redis rate limiter (order route), Kafka retry + DLT. Redis gateway limiter için ayrı failure policy yok. Otomatik DLT replay, saga timeout/reconciliation ve real payment recovery henüz yok.
+- Observability: agent -> OTel Collector -> Jaeger/Loki; Micrometer -> Prometheus -> Grafana. Sampling local %100; production ayarı değil.
+- Security: JWT signature/issuer gateway'de; lab realm password grant yalnızca yerel demo; internal servisler trusted network varsayımıyla çalışır. Tenant/role bazlı authorization, audience validation, mTLS, gerçek secret yönetimi eklenmedi.
+
+## Deneyler
+
+1. `bash scripts/smoke.sh` – success, duplicate key, failed payment ve stock compensation.
+2. `docker compose stop kafka` ardından sipariş gönder; order DB outbox tablosunda pending satırları incele. `docker compose start kafka` ile recovery.
+3. `docker compose stop product-service` ile order circuit breaker; aynı endpoint'e yeni idempotency key'lerle istek gönder. Sonra start.
+4. `docker compose stop redis` ile product cache fallback (gateway order limiter ayrı etkilenir). Yeniden başlat.
+5. Jaeger'da api-gateway trace'ini aç; HTTP, JDBC, Kafka ve outbox.publish span'larını incele. Grafana Explore Loki: service_name etiketiyle logları bul.
+6. PromQL: `sum(rate(http_server_requests_seconds_count[1m])) by (application)`, `sum(rate(catalog_cache_requests_total[1m])) by (result)`, `hikaricp_connections_active`, `jvm_memory_used_bytes`.
+7. `mvn verify`: OrderStatus unit test; Docker varsa Testcontainers ile concurrent stock test. Docker yoksa integration test skip edilir.
+8. DB: `docker compose exec order-db psql -U lab -d orderdb`, `select * from outbox order by created_at desc;`, `explain analyze select * from order_view where status='CONFIRMED';`.
+
+## GitLab
+
+GitHub reposunu GitLab'e import et veya mirror kur. Container Registry aç, Docker-in-Docker çalıştırabilen privileged runner ile image job'larını, ayrı güvenilir Docker host'ta `lab-shell` tag'li shell runner ile manuel deploy job'ını çalıştır. Shell runner Bash, Python 3, curl, Docker Compose v2 gerektirir. Pipeline commit SHA tag'iyle 4 image üretir ve deploy eder. Deployment loopback'te kalır; uzaktan erişim için SSH tunnel veya güvenli reverse proxy gerekir. Önceki commit SHA ile IMAGE_TAG değiştirip compose pull/up yaparak app rollback denenebilir; DB migration rollback otomatik değildir. GitLab runner kurulumu ve gerçek deployment yapılmadı.
+
+## Kapsam ve sonraki laboratuvarlar
+
+Mevcut: üç business service + gateway, DB, Kafka, outbox, Saga, CQRS-lite, Redis, Keycloak, Resilience4j, OTel, Jaeger, Loki, Prometheus, Grafana, GitLab pipeline taslağı.
+Sonraki: Debezium CDC, full CQRS async projection, WireMock, ArchUnit, JMeter load plan, tail sampling, distributed cache locks, integration test genişletme, dashboards/alerts, güvenli CI/deploy.
+Bu commit'in container ortamında Maven/Compose build ve end-to-end test doğrulaması yapılmadı. İlk çalıştırmada çıkan hataları düzeltmeden production-ready saymayın.
+
