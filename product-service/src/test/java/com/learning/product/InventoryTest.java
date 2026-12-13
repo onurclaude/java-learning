@@ -1,6 +1,6 @@
 package com.learning.product;
 
-import com.learning.product.adapter.out.JdbcInventory;
+import com.learning.product.repository.ProductRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -22,7 +22,7 @@ class InventoryTest {
     void concurrentReservationsCannotOversell() throws Exception {
         var ds = new DriverManagerDataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
         Flyway.configure().dataSource(ds).load().migrate();
-        var inventory = new JdbcInventory(new JdbcTemplate(ds));
+        var inventory = new ProductRepository(new JdbcTemplate(ds));
         try (var pool = Executors.newFixedThreadPool(12)) {
             var results = pool.invokeAll(
                     IntStream.range(0, 30).<Callable<Boolean>>mapToObj(i -> () -> inventory.reserve(1, 1)).toList());

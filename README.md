@@ -44,7 +44,7 @@ Akış: Gateway -> Order -> Product (Feign, sadece katalog/price) -> Order DB + 
 ## Öğrenme notları
 
 - Her servis kendi PostgreSQL'ini kullanır; Flyway migration, HikariCP. SQL atomic stock update, unique key ile idempotency, row lock ile state transition. Para integer minor unit. DB transaction sırasında HTTP çağrısı yapılmaz.
-- Ports & adapters: application port interfaces, domain event/state, HTTP/Kafka inbound adapter, JDBC/Redis/Feign outbound adapter. Framework bağımlılıkları application katmanında bilinçli olarak tutuldu; tam framework-free hexagonal değil.
+- Klasik Layered Architecture: controller -> service -> repository. İş kuralları, transaction ve Saga state transition service katmanında; model/DTO sadece veri taşır. Feign client, Redis cache, Kafka consumer/producer ve config ayrı paketlerde; Hexagonal port/adapter ve Rich Domain Model yok. Repository'ler doğrudan JdbcTemplate kullanan Spring bileşenleridir. Outbox SQL repository'de, yayınlama messaging katmanındadır.
 - Transactional outbox tüm servislerde yerel business transaction ile yazılır; polling relay Kafka ack'ten sonra published_at günceller. Crash aralığında duplicate mümkündür; business idempotency gerekir. Debezium CDC henüz kullanılmıyor.
 - CQRS-lite: orders write model, order_view read projection, aynı DB/transaction. Ayrı read DB veya async projection yok.
 - Redis cache-aside: immutable olmayan katalog verisi, TTL + jitter, JVM içi striped lock, update sonrası eviction ve DB fallback. Stok DB'den okunur. Çok instance için distributed single-flight yok; failed eviction ve cross-instance race TTL boyunca stale veri bırakabilir.
@@ -61,7 +61,7 @@ Akış: Gateway -> Order -> Product (Feign, sadece katalog/price) -> Order DB + 
 4. `docker compose stop redis` ile product cache fallback (gateway order limiter ayrı etkilenir). Yeniden başlat.
 5. Jaeger'da api-gateway trace'ini aç; HTTP, JDBC, Kafka ve outbox.publish span'larını incele. Grafana Explore Loki: service_name etiketiyle logları bul.
 6. PromQL: `sum(rate(http_server_requests_seconds_count[1m])) by (application)`, `sum(rate(catalog_cache_requests_total[1m])) by (result)`, `hikaricp_connections_active`, `jvm_memory_used_bytes`.
-7. `mvn verify`: OrderStatus unit test; Docker varsa Testcontainers ile concurrent stock test. Docker yoksa integration test skip edilir.
+7. `mvn verify`: OrderService unit test; Docker varsa Testcontainers ile concurrent stock test. Docker yoksa integration test skip edilir.
 8. DB: `docker compose exec order-db psql -U lab -d orderdb`, `select * from outbox order by created_at desc;`, `explain analyze select * from order_view where status='CONFIRMED';`.
 
 ## GitLab
@@ -72,5 +72,5 @@ GitHub reposunu GitLab'e import et veya mirror kur. Container Registry aç, Dock
 
 Mevcut: üç business service + gateway, DB, Kafka, outbox, Saga, CQRS-lite, Redis, Keycloak, Resilience4j, OTel, Jaeger, Loki, Prometheus, Grafana, GitLab pipeline taslağı.
 Sonraki: Debezium CDC, full CQRS async projection, WireMock, ArchUnit, JMeter load plan, tail sampling, distributed cache locks, integration test genişletme, dashboards/alerts, güvenli CI/deploy.
-Bu commit'in container ortamında Maven/Compose build ve end-to-end test doğrulaması yapılmadı. İlk çalıştırmada çıkan hataları düzeltmeden production-ready saymayın.
+Her push için GitHub Actions Microservices CI Maven, Testcontainers, Compose ve smoke testlerini çalıştırır. En güncel commit için Actions sonucunu kontrol edin; bu bir production-ready sistem değildir.
 
