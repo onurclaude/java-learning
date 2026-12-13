@@ -47,6 +47,16 @@ class RegistrationPage(HTMLParser):
             self.in_registration_form = False
 
 
+class LocalBrowserCookiePolicy(http.cookiejar.DefaultCookiePolicy):
+    def return_ok_secure(self, cookie, request):
+        # Modern browsers treat loopback HTTP as trustworthy; urllib does not.
+        # Allow this exception only for the explicitly local lab origin.
+        url = urllib.parse.urlsplit(request.get_full_url())
+        if cookie.secure and url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1", "::1"):
+            return True
+        return super().return_ok_secure(cookie, request)
+
+
 class CallbackCapture(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if newurl.split("?", 1)[0] == CALLBACK and "?" in newurl:
@@ -82,7 +92,7 @@ def wait_for_keycloak():
 
 
 def register(username, password):
-    cookies = http.cookiejar.CookieJar()
+    cookies = http.cookiejar.CookieJar(policy=LocalBrowserCookiePolicy())
     browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookies), CallbackCapture())
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
