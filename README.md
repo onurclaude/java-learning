@@ -10,10 +10,9 @@ git clone https://github.com/onurclaude/java-learning.git
 cd java-learning
 docker compose up -d --build
 docker compose ps
-python scripts/smoke.py
 ```
 
-Docker Desktop / Compose v2 yeterlidir. Test ve mevcut realm konfigürasyonu için Python 3 gerekir; Windows CMD veya PowerShell desteklenir, WSL/Git Bash gerekmez.
+Başlatma ve Keycloak yönetimi için yalnızca Docker Desktop / Compose v2 gerekir. Windows CMD ve PowerShell desteklenir; Python, WSL ve Git Bash gerekmez. Python dosyaları yalnızca isteğe bağlı test otomasyonudur.
 İlk build internetten image ve dependency indirir. Uygulamalar 28080 gateway dışında host'a açılmaz; bütün yayınlanan portlar loopback'e bağlı.
 Docker'a yaklaşık 8–12 GB RAM ayırmak iyi bir başlangıçtır.
 
@@ -58,7 +57,7 @@ Keycloak realm export/import ile ayrıca taşı; eski volume'u silme. Var olan P
 mevcut realm'i üzerine yazmaz; Admin Console > Realm settings > Login > User registration ayarını kontrol et.
 `docker compose down -v` tüm DB volume'larını siler; normal durdurmada `docker compose down` kullan.
 
-### Kayıt ve kalıcılık testi
+### İsteğe bağlı kayıt ve kalıcılık testi
 
 ```bash
 python scripts/keycloak_smoke.py
@@ -73,33 +72,26 @@ yeniden oluşturarak aynı hesabın devam ettiğini test eder. `--recreate` yaln
 `user-service` kendi PostgreSQL veritabanına (`user-db`, `user-data`) sahiptir.
 Normal uygulama istemcisi Keycloak'a doğrudan gitmez. Kayıt, giriş ve token yenileme Gateway üzerinden yapılır.
 
-```bash
-curl -X POST http://localhost:28080/api/users/register \
-  -H 'Content-Type: application/json' \
-  -d '{"username":"onur-demo","email":"onur@example.invalid","firstName":"Onur","lastName":"Demo","password":"DemoPassword123!"}'
+```powershell
+Invoke-RestMethod -Method Post -Uri http://localhost:28080/api/users/register -ContentType "application/json" -Body '{"username":"onur-demo","email":"onur@example.invalid","firstName":"Onur","lastName":"Demo","password":"DemoPassword123!"}'
 ```
 
 User Service, Keycloak Admin REST API üzerinden confidential service account (client credentials)
 ile identity oluşturur; Keycloak UUID'sini kendi profil tablosunda primary key olarak saklar.
 Parola yalnızca Keycloak'a gönderilir, User DB'de tutulmaz. Master admin yalnızca yerel konfigürasyon CLI'sinde
 kullanılır; User Service'in yetkisi realm-management/manage-users ile sınırlıdır.
-İlk kurulum realm.json ile yapılır; mevcut realm konfigürasyonu için portable CLI kullanılır.
+İlk kurulum realm.json ile yapılır; mevcut realm değişiklikleri Keycloak'un resmi Admin CLI'si ile uygulanır.
 Yerel secret varsayılanı sadece lab içindir.
 
 Kayıt başarılı olduğunda HTTP 201 ile mevcut profil alanlarına ek olarak `access_token`, `refresh_token`,
 `token_type`, `expires_in` ve `refresh_expires_in` döner. Ayrı giriş isteği gerekmez.
 Kayıt tamamlanıp token üretimi başarısız olursa hesap korunur; HTTP 503 sonrası login endpoint'i tekrar denenebilir.
 
-```bash
+```powershell
 # Login (önceden kayıtlı kullanıcılar dahil)
-curl -X POST http://localhost:28080/api/users/login \
-  -H 'Content-Type: application/json' \
-  -d '{"username":"onur-demo","password":"DemoPassword123!"}'
-
-# Refresh (önceki cevaptaki refresh_token ile)
-curl -X POST http://localhost:28080/api/users/refresh \
-  -H 'Content-Type: application/json' \
-  -d '{"refresh_token":"REFRESH_TOKEN"}'
+$login = Invoke-RestMethod -Method Post -Uri http://localhost:28080/api/users/login -ContentType "application/json" -Body '{"username":"onur-demo","password":"DemoPassword123!"}'
+# Refresh
+Invoke-RestMethod -Method Post -Uri http://localhost:28080/api/users/refresh -ContentType "application/json" -Body (@{refresh_token=$login.refresh_token} | ConvertTo-Json)
 ```
 
 Login ve refresh HTTP 200 ile token alanlarını döndürür. Yanlış parola/geçersiz refresh token HTTP 401,
@@ -121,7 +113,7 @@ Hesap silmede önce Keycloak sonra profil silinir; iki DB arasında atomik trans
 Silinmiş hesabın daha önce alınmış JWT'si diğer servislerde süresi dolana kadar geçerli olabilir.
 Auth rate limit, e-posta doğrulama, API audience ve tenant yetkilendirmesi production için ayrıca gereklidir.
 
-`python scripts/user_smoke.py`: kayıt token'ı, duplicate/invalid kayıt, anonim erişim reddi, login, refresh, profil,
+İsteğe bağlı CI testi `python scripts/user_smoke.py`: kayıt token'ı, duplicate/invalid kayıt, anonim erişim reddi, login, refresh, profil,
 DB'de parola olmaması ve hesap silme senaryolarını test eder.
 
 ## Rol bazlı yetkilendirme (RBAC)
@@ -145,49 +137,80 @@ Gateway ve Product Service ürün güncelleme yetkisini ayrı ayrı kontrol eder
 User Service kendi profil erişimini de doğrular. Order/Payment ve internal ürün endpoint'i trusted Docker network
 varsayımıyla çalışmaya devam eder; order/payment nesne bazlı yetkilendirme henüz yoktur.
 
-Mevcut kurulumu veritabanlarını silmeden güncelle:
+### Windows CMD / PowerShell — başlatma ve rol yönetimi
 
-```bash
+```text
 git pull
-docker compose up -d keycloak
-python scripts/lab.py configure-keycloak
-docker compose up -d --build
+docker compose up -d --build --remove-orphans
 ```
 
-Konfigürasyon CLI'si mevcut realm'e eksik rolleri ekler. ADMIN vermek için Keycloak Admin Console > lab > Users >
-ilgili kullanıcı > Role mapping > Assign role > ADMIN seç. Master realm admin hesabı ile uygulama ADMIN rolü farklıdır.
-Alternatif olarak Windows CMD/PowerShell üzerinden:
-```
-python scripts/lab.py grant-admin onur-demo
-python scripts/lab.py revoke-admin onur-demo
-```
-Rol değişikliğinden sonra yeniden login/refresh ile yeni JWT al. Daha önce üretilen JWT süresi dolana kadar eski
-rolleri içerebilir. CI geçici bir kayıtla USER için 403, ADMIN için 204 ve yeni token'da rol iptalini doğrular.
-Public API'de rol verme endpoint'i yoktur.
+İlk kurulumda Keycloak realm import ile client, service account ve rolleri oluşturur.
+Mevcut realm import sırasında üzerine yazılmaz; eksik ayarlar varsa aşağıdaki resmi CLI komutlarıyla güncellenir.
+Önceden oluşturulmuş kullanıcılar ve volume'lar silinmez.
 
-Windows CMD / PowerShell üzerinde mevcut realm'i güncellemek ve servisleri başlatmak için alternatif:
+Keycloak Admin CLI oturumu aç (parola sorulduğunda mevcut admin parolanı gir):
+
+```text
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --config /tmp/lab-admin.config
 ```
-python scripts/lab.py start
+
+Bir kullanıcıya ADMIN rolü ver veya kaldır:
+
+```text
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh add-roles -r lab --uusername onur-demo --rolename ADMIN --config /tmp/lab-admin.config
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh remove-roles -r lab --uusername onur-demo --rolename ADMIN --config /tmp/lab-admin.config
 ```
-Bu CLI doğrudan `docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh` çağırır.
-`kcadm.sh`, Keycloak'un Linux container içindeki resmi CLI dosyasıdır; host üzerinde Bash çalıştırılmaz.
-İlk kurulumda `docker compose up -d --build` realm import ile yeterli olmalıdır.
-Python komutu Windows'ta `py`, Linux'ta `python3` olarak da kullanılabilir.
-CI smoke testleri Python standard library ile çalışır.
+
+Mevcut eski realm'de rolleri kontrol et; yalnızca eksik olanı oluştur:
+
+```text
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh get roles -r lab --config /tmp/lab-admin.config
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh create roles -r lab -s name=USER --config /tmp/lab-admin.config
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh create roles -r lab -s name=ADMIN --config /tmp/lab-admin.config
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh add-roles -r lab --rname default-roles-lab --rolename USER --config /tmp/lab-admin.config
+```
+
+Service account client'ını kontrol etmek için:
+
+```text
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh get clients -r lab -q clientId=user-service-admin --config /tmp/lab-admin.config
+```
+
+Client yoksa aşağıdaki komutu çalıştır; secret, Compose'taki KEYCLOAK_USER_SERVICE_SECRET ile eşleşmelidir.
+Varsayılan secret yalnızca yerel lab içindir:
+
+```text
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh create clients -r lab -s clientId=user-service-admin -s enabled=true -s protocol=openid-connect -s publicClient=false -s serviceAccountsEnabled=true -s standardFlowEnabled=false -s directAccessGrantsEnabled=false -s secret=local-user-service-secret --config /tmp/lab-admin.config
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh add-roles -r lab --uusername service-account-user-service-admin --cclientid realm-management --rolename manage-users --config /tmp/lab-admin.config
+```
+
+Client mevcutsa yeniden oluşturma. Gerekiyorsa Admin Console üzerinden service account ayarını ve secret'ı
+kontrol et, ardından yukarıdaki manage-users rolünü ata. Master realm admin ile uygulama ADMIN rolü farklıdır.
+Rol değişikliğinden sonra yeniden login/refresh ile yeni JWT al. Eski JWT süresi dolana kadar önceki rollerini
+içerebilir. Yönetim tamamlanınca yerel CLI oturum dosyasını temizle:
+
+```text
+docker compose exec keycloak rm -f /tmp/lab-admin.config
+```
+
+Buradaki `kcadm.sh` Keycloak'un Docker image'ındaki resmi Linux executable'ıdır; Windows'ta Bash çalıştırmaz.
+Public API'de rol verme endpoint'i yoktur. CI geçici hesap ile USER/ADMIN erişim kontrolünü doğrular.
 
 ## Sipariş
 
-```bash
-TOKEN=$(curl -fsS http://localhost:28080/api/users/login \
- -H 'Content-Type: application/json' -d '{"username":"learner","password":"learner"}' \
- | python3 -c 'import json,sys;print(json.load(sys.stdin)["access_token"])')
-curl -H "Authorization: Bearer $TOKEN" http://localhost:28080/api/products/1
-curl -X POST http://localhost:28080/api/orders -H "Authorization: Bearer $TOKEN" \
- -H "Content-Type: application/json" -H "Idempotency-Key: order-001" -H "X-Correlation-ID: demo-001" \
- -d '{"productId":1,"quantity":1,"simulateDecline":false}'
-# Response 202 + orderId. Replace ID in GET:
-curl -H "Authorization: Bearer $TOKEN" http://localhost:28080/api/orders/ID
+Windows PowerShell örneği (Python veya Bash gerekmez):
+
+```powershell
+$login = Invoke-RestMethod -Method Post -Uri http://localhost:28080/api/users/login -ContentType "application/json" -Body '{"username":"learner","password":"learner"}'
+$headers = @{ Authorization = "Bearer $($login.access_token)" }
+Invoke-RestMethod -Uri http://localhost:28080/api/products/1 -Headers $headers
+$headers["Idempotency-Key"] = "order-001"
+$headers["X-Correlation-ID"] = "demo-001"
+$order = Invoke-RestMethod -Method Post -Uri http://localhost:28080/api/orders -Headers $headers -ContentType "application/json" -Body '{"productId":1,"quantity":1,"simulateDecline":false}'
+Invoke-RestMethod -Uri "http://localhost:28080/api/orders/$($order.orderId)" -Headers $headers
 ```
+
+Swagger UI üzerinden de aynı API'ler çağrılabilir. 
 
 Akış: Gateway -> Order -> Product (Feign, sadece katalog/price) -> Order DB + Outbox -> Kafka -> Product reserve -> Payment -> Order confirmation.
 Ödeme reddinde Product reservation release -> Order CANCELLED. Kafka key orderId; her servis ayrı consumer group. Payment gerçek ödeme yapmaz.

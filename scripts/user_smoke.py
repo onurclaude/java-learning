@@ -9,9 +9,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
-
-from lab import keycloak_admin
-
+import uuid
 
 BASE = os.environ.get("BASE_URL", "http://localhost:28080").rstrip("/")
 USERS = f"{BASE}/api/users"
@@ -77,8 +75,23 @@ def change_admin_role(username, grant):
     # Only the temporary test account is changed, using the local administrator.
     require(username.startswith("api-") and username[4:].isalnum(), "Invalid test username")
     command = "add-roles" if grant else "remove-roles"
-    with keycloak_admin() as (cli, _):
-        cli(command, "-r", "lab", "--uusername", username, "--rolename", "ADMIN")
+    # Test-only automation: call the official CLI inside the container, without a host shell.
+    config = json.loads(subprocess.check_output(["docker", "compose", "config", "--format", "json"], text=True))
+    env = config["services"]["keycloak"]["environment"]
+    path = f"/tmp/rbac-test-{uuid.uuid4().hex}.config"
+    cli = ["docker", "compose", "exec", "-T", "keycloak", "/opt/keycloak/bin/kcadm.sh"]
+    try:
+        credentials = [
+            "config", "credentials", "--server", "http://localhost:8080", "--realm", "master",
+            "--user", env["KC_BOOTSTRAP_ADMIN_USERNAME"], "--password", env["KC_BOOTSTRAP_ADMIN_PASSWORD"],
+        ]
+        result = subprocess.run(cli + credentials + ["--config", path], capture_output=True)
+        require(result.returncode == 0, "Keycloak test administrator login failed")
+        args = [command, "-r", "lab", "--uusername", username, "--rolename", "ADMIN", "--config", path]
+        result = subprocess.run(cli + args, capture_output=True)
+        require(result.returncode == 0, "Keycloak test role change failed")
+    finally:
+        subprocess.run(["docker", "compose", "exec", "-T", "keycloak", "rm", "-f", path], capture_output=True)
 
 
 def check_role_access(user, token):

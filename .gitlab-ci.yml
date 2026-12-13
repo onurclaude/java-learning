@@ -41,7 +41,7 @@ deploy:
     - export IMAGE_PREFIX="$CI_REGISTRY_IMAGE" IMAGE_TAG="$CI_COMMIT_SHA"
     - docker compose config --quiet
     - docker compose pull
-    - python3 scripts/lab.py start --no-build
+    - docker compose up -d --no-build --remove-orphans
     - python3 scripts/user_smoke.py
     - python3 scripts/smoke.py
 

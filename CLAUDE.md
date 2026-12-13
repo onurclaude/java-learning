@@ -48,10 +48,10 @@ User Service kendi PostgreSQL'ini kullanır; kayıt Keycloak Admin REST API üze
 User DB'de parola tutulmaz; profil işlemleri JWT sub ile yetkilendirilir.
 Register profil + Keycloak token'larını, login/refresh yalnız token'ları döndürür.
 Keycloak realm USER default, ADMIN yalnız yönetici ataması. JWT realm_access.roles -> ROLE_*; ürün PUT ADMIN.
-Gateway, User ve Product Service rol kontrolü yapar. Mevcut realm için `python scripts/lab.py configure-keycloak` kullan.
-Windows CMD/PowerShell uyumu zorunlu: host üzerinde Bash, WSL veya özel .sh dosyası gerektirme.
+Gateway, User ve Product Service rol kontrolü yapar. Mevcut realm için doğrudan `docker compose exec keycloak /opt/keycloak/bin/kcadm.sh` komutlarını kullan; README'deki mevcut realm yönergelerine bak.
+Windows CMD/PowerShell uyumu zorunlu: başlatma ve yönetim için yalnızca resmi Docker/Keycloak CLI kullan. Python/PowerShell/Bash sarmalayıcı veya özel başlatma scripti oluşturma. Python yalnızca isteğe bağlı CI testlerinde kullanılabilir.
 Keycloak native CLI yalnız Docker Linux container içinde çağrılır.
 
-## Doğrulama
+## Doğrulama (CI/test, normal başlatma için gerekli değil)
 
 `mvn -B verify`, ardından `docker compose up -d --build` ve `python scripts/smoke.py` ve `python scripts/keycloak_smoke.py` ve `python scripts/user_smoke.py`. CI Keycloak kalıcılığını ayrıca `--recreate` ile doğrular.
