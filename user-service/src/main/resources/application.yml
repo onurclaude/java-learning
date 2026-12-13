@@ -15,6 +15,7 @@ keycloak:
   base-url: ${KEYCLOAK_URL:http://localhost:28180}
   realm: lab
   client-id: user-service-admin
+  login-client-id: lab-cli
   client-secret: ${KEYCLOAK_USER_SERVICE_SECRET:local-user-service-secret}
 server:
   port: 8080

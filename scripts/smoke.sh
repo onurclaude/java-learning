@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 BASE_URL="${BASE_URL:-http://localhost:28080}"
-AUTH_URL="${AUTH_URL:-http://localhost:28180}"
 for i in $(seq 1 90); do
-  TOKEN=$(curl -fsS -X POST "$AUTH_URL/realms/lab/protocol/openid-connect/token" -d 'client_id=lab-cli&grant_type=password&username=learner&password=learner' 2>/dev/null | python3 -c 'import json,sys;print(json.load(sys.stdin)["access_token"])' 2>/dev/null) && \
+  TOKEN=$(curl -fsS -X POST "$BASE_URL/api/users/login" -H 'Content-Type: application/json' -d '{"username":"learner","password":"learner"}' 2>/dev/null | python3 -c 'import json,sys;print(json.load(sys.stdin)["access_token"])' 2>/dev/null) && \
   curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/api/products/2" >/dev/null && break
   sleep 2
 done

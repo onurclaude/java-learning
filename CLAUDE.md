@@ -41,12 +41,13 @@ Her kod doğru formatlanmış yazılmalı; commit'ten önce IntelliJ `Ctrl+Alt+L
 ## Keycloak
 
 Keycloak kendi PostgreSQL container'ını (`keycloak-db`) ve `keycloak-db-data` volume'unu kullanır.
-Kullanıcı kaydı Keycloak native registration formundan yapılır; ayrı business user/password tablosu ekleme.
-Eski H2 volume'unu silme, migration otomatik değildir. Lab direct grant yalnızca smoke/curl içindir.
+Normal istemci User Service register/login/refresh endpoint'lerini Gateway üzerinden çağırır; User DB'de parola tutma.
+Eski H2 volume'unu silme, migration otomatik değildir. Lab direct grant yalnızca yerel API deneyi içindir; production için Authorization Code + PKCE/BFF.
 
 User Service kendi PostgreSQL'ini kullanır; kayıt Keycloak Admin REST API üzerinden ve sınırlı service account ile yapılır.
 User DB'de parola tutulmaz; profil işlemleri JWT sub ile yetkilendirilir.
+Register profil + Keycloak token'larını, login/refresh yalnız token'ları döndürür.
 
 ## Doğrulama
 
-`mvn -B verify`, ardından `docker compose up -d --build` ve `bash scripts/smoke.sh` ve `python3 scripts/keycloak_smoke.py`. CI Keycloak kalıcılığını ayrıca `--recreate` ile doğrular.
+`mvn -B verify`, ardından `docker compose up -d --build` ve `bash scripts/smoke.sh` ve `python3 scripts/keycloak_smoke.py` ve `python3 scripts/user_smoke.py`. CI Keycloak kalıcılığını ayrıca `--recreate` ile doğrular.

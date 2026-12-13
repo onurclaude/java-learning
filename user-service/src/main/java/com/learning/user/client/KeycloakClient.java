@@ -1,6 +1,7 @@
 package com.learning.user.client;
 
 import com.learning.user.dto.RegisterRequest;
+import com.learning.user.dto.TokenResponse;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
@@ -23,17 +24,20 @@ public class KeycloakClient {
     private final String realm;
     private final String clientId;
     private final String clientSecret;
+    private final String loginClientId;
 
     public KeycloakClient(
             RestClient keycloakRestClient,
             @Value("${keycloak.realm}") String realm,
             @Value("${keycloak.client-id}") String clientId,
-            @Value("${keycloak.client-secret}") String clientSecret
+            @Value("${keycloak.client-secret}") String clientSecret,
+            @Value("${keycloak.login-client-id}") String loginClientId
     ) {
         this.http = keycloakRestClient;
         this.realm = realm;
         this.clientId = clientId;
         this.clientSecret = clientSecret;
+        this.loginClientId = loginClientId;
     }
 
     public UUID create(RegisterRequest request) {
@@ -111,6 +115,52 @@ public class KeycloakClient {
             if (ex.getStatusCode().value() != 404) {
                 throw unavailable();
             }
+        } catch (RestClientException ex) {
+            throw unavailable();
+        }
+    }
+
+    public TokenResponse login(String username, String password) {
+        var fields = new LinkedMultiValueMap<String, String>();
+        fields.add("grant_type", "password");
+        fields.add("client_id", loginClientId);
+        fields.add("scope", "openid");
+        fields.add("username", username);
+        fields.add("password", password);
+
+        return userToken(fields);
+    }
+
+    public TokenResponse refresh(String refreshToken) {
+        var fields = new LinkedMultiValueMap<String, String>();
+        fields.add("grant_type", "refresh_token");
+        fields.add("client_id", loginClientId);
+        fields.add("refresh_token", refreshToken);
+
+        return userToken(fields);
+    }
+
+    private TokenResponse userToken(LinkedMultiValueMap<String, String> fields) {
+        try {
+            TokenResponse response = http.post()
+                    .uri("/realms/{realm}/protocol/openid-connect/token", realm)
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body(fields)
+                    .retrieve()
+                    .body(TokenResponse.class);
+            if (response == null || response.accessToken() == null || response.refreshToken() == null) {
+                throw unavailable();
+            }
+            return response;
+        } catch (RestClientResponseException ex) {
+            int status = ex.getStatusCode().value();
+            if (status == 400 || status == 401) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials or refresh token");
+            }
+            if (status == 429) {
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many authentication attempts");
+            }
+            throw unavailable();
         } catch (RestClientException ex) {
             throw unavailable();
         }

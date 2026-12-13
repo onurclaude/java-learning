@@ -32,12 +32,12 @@ Keycloak kendi PostgreSQL container'ını (`keycloak-db`, database/user: `keyclo
 `keycloak-db-data` adlı kalıcı volume kullanıcıları, credential hash'lerini, realm, client ve rol bilgilerini saklar.
 Port dışarı açılmaz. Keycloak şemasını Keycloak yönetir; business servisler bu DB'ye bağlanmaz.
 
-### Yeni kullanıcı oluştur
+### Alternatif: Keycloak Account Console (yönetim ve OIDC deneyi)
 
 1. Tarayıcıda http://localhost:28180/realms/lab/account/ adresini aç, **Sign in** ve ardından **Register** bağlantısını seç.
 2. Kullanıcı adı, ad, soyad, e-posta ve parola bilgilerini doldur. Keycloak formu doğrudan kendi veritabanında kullanıcı oluşturur.
 3. Kaydı tamamlayınca Account Console açılır. Admin Console'da `lab -> Users` üzerinden yeni kullanıcıyı görebilirsin.
-4. Aşağıdaki sipariş örneğinde `learner` yerine yeni kullanıcının bilgileriyle token al ve Gateway'i çağır.
+4. Normal uygulama akışında aşağıdaki User Service login endpoint'ini kullan.
 
 Tarayıcı Account Console, Keycloak'un kendi Authorization Code + PKCE akışını kullanır.
 `lab-cli` direct grant yalnızca yerel curl/smoke deneyleri içindir; gerçek uygulamada Authorization Code + PKCE kullanılır.
@@ -71,7 +71,7 @@ yeniden oluşturarak aynı hesabın devam ettiğini test eder. `--recreate` yaln
 ## User Service
 
 `user-service` kendi PostgreSQL veritabanına (`user-db`, `user-data`) sahiptir.
-Kullanıcı kaydı Gateway üzerinden `POST /api/users/register` ile yapılır:
+Normal uygulama istemcisi Keycloak'a doğrudan gitmez. Kayıt, giriş ve token yenileme Gateway üzerinden yapılır.
 
 ```bash
 curl -X POST http://localhost:28080/api/users/register \
@@ -86,7 +86,30 @@ kullanılır; User Service'in yetkisi realm-management/manage-users ile sınırl
 Bootstrap mevcut realm'de de client'ı idempotent olarak oluşturur/günceller.
 Yerel secret varsayılanı sadece lab içindir.
 
-Kayıttan sonra Keycloak'tan JWT alınır (tarayıcı için Authorization Code + PKCE, lab CLI için direct grant).
+Kayıt başarılı olduğunda HTTP 201 ile mevcut profil alanlarına ek olarak `access_token`, `refresh_token`,
+`token_type`, `expires_in` ve `refresh_expires_in` döner. Ayrı giriş isteği gerekmez.
+Kayıt tamamlanıp token üretimi başarısız olursa hesap korunur; HTTP 503 sonrası login endpoint'i tekrar denenebilir.
+
+```bash
+# Login (önceden kayıtlı kullanıcılar dahil)
+curl -X POST http://localhost:28080/api/users/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"onur-demo","password":"DemoPassword123!"}'
+
+# Refresh (önceki cevaptaki refresh_token ile)
+curl -X POST http://localhost:28080/api/users/refresh \
+  -H 'Content-Type: application/json' \
+  -d '{"refresh_token":"REFRESH_TOKEN"}'
+```
+
+Login ve refresh HTTP 200 ile token alanlarını döndürür. Yanlış parola/geçersiz refresh token HTTP 401,
+kimlik sağlayıcısı erişim hatası HTTP 503 döndürür. Üç endpoint de bearer token gerektirmez.
+User Service token'ı kendi üretmez; Keycloak'un token endpoint'ini arka planda çağırır.
+Bu JSON parola akışı mevcut `lab-cli` direct grant ile **yalnızca yerel eğitim ortamı** içindir.
+Production'da Resource Owner Password Credentials kullanılmamalı; Authorization Code + PKCE veya BFF tercih edilmeli.
+Swagger UI'da User API üzerinden kayıt/giriş yapılabilir; dönen access token Authorize alanına girilir.
+Token response cache'lenmez; parola ve token loglanmamalıdır.
+
 `GET /api/users/me`, `PUT /api/users/me` (body: `{"displayName":"Onur"}`) ve
 `DELETE /api/users/me` geçerli JWT gerektirir; kullanıcı kimliği body/header değil JWT sub claim'inden gelir.
 User Service JWT'yi Gateway'den bağımsız doğrular. Keycloak native kayıt veya learner kullanıcısı
@@ -98,14 +121,15 @@ Hesap silmede önce Keycloak sonra profil silinir; iki DB arasında atomik trans
 Silinmiş hesabın daha önce alınmış JWT'si diğer servislerde süresi dolana kadar geçerli olabilir.
 Rate limit, e-posta doğrulama, API audience/role ve tenant yetkilendirmesi production için ayrıca gereklidir.
 
-`python3 scripts/user_smoke.py`: kayıt, duplicate/invalid kayıt, anonim erişim reddi, login, profil,
+`python3 scripts/user_smoke.py`: kayıt token'ı, duplicate/invalid kayıt, anonim erişim reddi, login, refresh, profil,
 DB'de parola olmaması ve hesap silme senaryolarını test eder.
 
 ## Sipariş
 
 ```bash
-TOKEN=$(curl -fsS http://localhost:28180/realms/lab/protocol/openid-connect/token \
- -d 'grant_type=password&client_id=lab-cli&username=learner&password=learner' | python3 -c 'import json,sys;print(json.load(sys.stdin)["access_token"])')
+TOKEN=$(curl -fsS http://localhost:28080/api/users/login \
+ -H 'Content-Type: application/json' -d '{"username":"learner","password":"learner"}' \
+ | python3 -c 'import json,sys;print(json.load(sys.stdin)["access_token"])')
 curl -H "Authorization: Bearer $TOKEN" http://localhost:28080/api/products/1
 curl -X POST http://localhost:28080/api/orders -H "Authorization: Bearer $TOKEN" \
  -H "Content-Type: application/json" -H "Idempotency-Key: order-001" -H "X-Correlation-ID: demo-001" \

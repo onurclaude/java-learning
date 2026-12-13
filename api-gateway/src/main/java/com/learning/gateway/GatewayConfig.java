@@ -19,7 +19,9 @@ public class GatewayConfig {
     @Bean
     SecurityWebFilterChain security(ServerHttpSecurity http) {
         return http.csrf(ServerHttpSecurity.CsrfSpec::disable)
-                .authorizeExchange(e -> e.pathMatchers(HttpMethod.POST, "/api/users/register")
+                .authorizeExchange(e -> e.pathMatchers(
+                                HttpMethod.POST, "/api/users/register", "/api/users/login", "/api/users/refresh"
+                        )
                         .permitAll()
                         .pathMatchers("/actuator/health/**", "/actuator/prometheus")
                         .permitAll()
