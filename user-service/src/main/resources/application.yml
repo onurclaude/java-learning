@@ -29,3 +29,5 @@ management:
   metrics:
     tags:
       application: ${spring.application.name}
+springdoc:
+  paths-to-match: /api/**

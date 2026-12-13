@@ -17,6 +17,30 @@ spring:
         connect-timeout: 1000
         response-timeout: 5s
       routes:
+        - id: user-docs
+          uri: ${USER_URL:http://localhost:8084}
+          predicates:
+            - Path=/v3/api-docs/users
+          filters:
+            - SetPath=/v3/api-docs
+        - id: order-docs
+          uri: ${ORDER_URL:http://localhost:8081}
+          predicates:
+            - Path=/v3/api-docs/orders
+          filters:
+            - SetPath=/v3/api-docs
+        - id: product-docs
+          uri: ${PRODUCT_URL:http://localhost:8082}
+          predicates:
+            - Path=/v3/api-docs/products
+          filters:
+            - SetPath=/v3/api-docs
+        - id: payment-docs
+          uri: ${PAYMENT_URL:http://localhost:8083}
+          predicates:
+            - Path=/v3/api-docs/payments
+          filters:
+            - SetPath=/v3/api-docs
         - id: user
           uri: ${USER_URL:http://localhost:8084}
           predicates:
@@ -41,6 +65,17 @@ spring:
           uri: ${PAYMENT_URL:http://localhost:8083}
           predicates:
             - Path=/api/payments,/api/payments/**
+springdoc:
+  swagger-ui:
+    urls:
+      - name: users
+        url: /v3/api-docs/users
+      - name: orders
+        url: /v3/api-docs/orders
+      - name: products
+        url: /v3/api-docs/products
+      - name: payments
+        url: /v3/api-docs/payments
 server:
   port: 8080
   shutdown: graceful

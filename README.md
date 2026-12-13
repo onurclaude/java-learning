@@ -20,6 +20,7 @@ Docker'a yaklaşık 8–12 GB RAM ayırmak iyi bir başlangıçtır.
 | Arayüz | URL |
 |---|---|
 | Gateway | http://localhost:28080 |
+| Swagger UI | http://localhost:28080/swagger-ui.html |
 | Keycloak | http://localhost:28180 (admin/admin) |
 | Jaeger | http://localhost:26686 |
 | Prometheus | http://localhost:29090 |

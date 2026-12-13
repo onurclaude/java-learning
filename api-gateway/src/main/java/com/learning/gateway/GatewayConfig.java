@@ -23,6 +23,9 @@ public class GatewayConfig {
                         .permitAll()
                         .pathMatchers("/actuator/health/**", "/actuator/prometheus")
                         .permitAll()
+                        // Swagger sayfası ve API tarifleri (yalnızca yerel öğrenme ortamı)
+                        .pathMatchers("/swagger-ui.html", "/swagger-ui/**", "/webjars/**", "/v3/api-docs/**")
+                        .permitAll()
                         .anyExchange()
                         .authenticated())
                 .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults())).build();

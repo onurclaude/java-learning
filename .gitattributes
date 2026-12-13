@@ -1,0 +1,2 @@
+# Container içinde çalışan scriptler Windows checkout'unda da LF kalmalı
+*.sh text eol=lf

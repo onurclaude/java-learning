@@ -50,3 +50,5 @@ management:
 logging:
   pattern:
     level: "%5p [trace=%X{trace_id:-} span=%X{span_id:-} correlation=%X{correlationId:-}]"
+springdoc:
+  paths-to-match: /api/**
