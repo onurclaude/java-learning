@@ -28,6 +28,7 @@
       "lastName": "Learner",
       "email": "learner@example.invalid",
       "emailVerified": true,
+      "realmRoles": ["default-roles-lab"],
       "requiredActions": []
     }
   ]
