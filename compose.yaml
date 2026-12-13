@@ -108,12 +108,11 @@ services:
       retries: 20
   keycloak:
     image: quay.io/keycloak/keycloak:26.1.4
-    command: ["start-dev","--import-realm"]
+    command: ["start-dev"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       KC_HOSTNAME: ${JWT_BASE_URL:-http://localhost:28180}
-      KEYCLOAK_USER_SERVICE_SECRET: ${KEYCLOAK_USER_SERVICE_SECRET:-local-user-service-secret}
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
       KC_DB_USERNAME: keycloak
@@ -121,7 +120,6 @@ services:
     ports:
       - "127.0.0.1:28180:8080"
     volumes:
-      - ./infra/keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
       - keycloak-data:/opt/keycloak/data
     depends_on:
       keycloak-db:

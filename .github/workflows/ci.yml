@@ -66,6 +66,23 @@ jobs:
           PY
       - name: Validate Compose configuration
         run: docker compose config --quiet
+      - name: Start Keycloak without realm import
+        run: docker compose up -d keycloak
+      - name: Wait for Keycloak master realm
+        run: curl -fsS --retry 60 --retry-all-errors --retry-delay 2 http://localhost:28180/realms/master/.well-known/openid-configuration
+      - name: Configure Keycloak using native Admin CLI
+        run: |
+          docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --password admin --config /tmp/lab-admin.config
+          docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh create realms -s realm=lab -s enabled=true -s sslRequired=none -s registrationAllowed=true -s duplicateEmailsAllowed=false -s verifyEmail=false -s bruteForceProtected=true --config /tmp/lab-admin.config
+          docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh create roles -r lab -s name=USER --config /tmp/lab-admin.config
+          docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh create roles -r lab -s name=ADMIN --config /tmp/lab-admin.config
+          docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh add-roles -r lab --rname default-roles-lab --rolename USER --config /tmp/lab-admin.config
+          docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh create clients -r lab -s clientId=lab-cli -s enabled=true -s protocol=openid-connect -s publicClient=true -s directAccessGrantsEnabled=true -s standardFlowEnabled=false --config /tmp/lab-admin.config
+          docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh create clients -r lab -s clientId=user-service-admin -s enabled=true -s protocol=openid-connect -s publicClient=false -s serviceAccountsEnabled=true -s standardFlowEnabled=false -s directAccessGrantsEnabled=false -s secret=local-user-service-secret --config /tmp/lab-admin.config
+          docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh add-roles -r lab --uusername service-account-user-service-admin --cclientid realm-management --rolename manage-users --config /tmp/lab-admin.config
+          docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh create users -r lab -s username=learner -s enabled=true -s firstName=Lab -s lastName=Learner -s email=learner@example.invalid -s emailVerified=true --config /tmp/lab-admin.config
+          docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh set-password -r lab --username learner --new-password learner --config /tmp/lab-admin.config
+          docker compose exec -T keycloak rm -f /tmp/lab-admin.config
       - name: Build and start lab (native Docker CLI)
         env:
           COMPOSE_PARALLEL_LIMIT: '1'

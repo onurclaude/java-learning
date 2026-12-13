@@ -5,18 +5,82 @@ Bu bir eğitim ortamıdır; gerçek ödeme, HA veya güvenli internet deployment
 
 ## İlk kurulum (Windows CMD / PowerShell)
 
+Gerekenler: Git, Docker Desktop ve Docker Compose v2. Python, Git Bash veya WSL üzerinde komut çalıştırmak gerekmez.
+Docker'a yaklaşık 8–12 GB RAM ayırın. İlk build internetten image ve dependency indirir.
+
+### 1. Keycloak ve PostgreSQL'i başlat
+
 ```text
 git clone https://github.com/onurclaude/java-learning.git
 cd java-learning
+docker compose up -d keycloak
+docker compose logs keycloak
+```
+
+Keycloak hazır olduktan sonra aşağıdaki adımları bir kez çalıştır. İlk kurulumda yalnızca master realm vardır.
+Her komut Windows terminalinde doğrudan Docker CLI ile resmi Keycloak Admin CLI'yi çağırır.
+`kcadm.sh` Keycloak image'ındaki resmi executable'dır; projeye ait bir shell scripti değildir.
+
+### 2. Keycloak CLI oturumu aç
+
+Parola sorulduğunda mevcut master admin parolasını gir (yerel varsayılan: admin).
+Bütün komutlar container içinde aynı oturum dosyasını kullanır.
+
+```text
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --config /tmp/lab-admin.config
+```
+
+### 3. Realm oluştur
+
+```text
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh create realms -s realm=lab -s enabled=true -s sslRequired=none -s registrationAllowed=true -s duplicateEmailsAllowed=false -s verifyEmail=false -s bruteForceProtected=true --config /tmp/lab-admin.config
+```
+
+### 4. Uygulama rollerini oluştur ve USER rolünü varsayılan yap
+
+```text
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh create roles -r lab -s name=USER --config /tmp/lab-admin.config
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh create roles -r lab -s name=ADMIN --config /tmp/lab-admin.config
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh add-roles -r lab --rname default-roles-lab --rolename USER --config /tmp/lab-admin.config
+```
+
+### 5. Login client ve User Service service account oluştur
+
+```text
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh create clients -r lab -s clientId=lab-cli -s enabled=true -s protocol=openid-connect -s publicClient=true -s directAccessGrantsEnabled=true -s standardFlowEnabled=false --config /tmp/lab-admin.config
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh create clients -r lab -s clientId=user-service-admin -s enabled=true -s protocol=openid-connect -s publicClient=false -s serviceAccountsEnabled=true -s standardFlowEnabled=false -s directAccessGrantsEnabled=false -s secret=local-user-service-secret --config /tmp/lab-admin.config
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh add-roles -r lab --uusername service-account-user-service-admin --cclientid realm-management --rolename manage-users --config /tmp/lab-admin.config
+```
+
+`local-user-service-secret` yalnızca yerel varsayılandır. .env içinde KEYCLOAK_USER_SERVICE_SECRET değiştirilmişse
+client oluşturma komutunda aynı değeri kullan. Service account sadece realm-management/manage-users yetkisini alır.
+Master admin parolası uygulama servisine verilmez.
+
+### 6. Eğitim kullanıcısını oluştur
+
+Bu hesap smoke testlerinde ve sipariş örneklerinde kullanılır. Parolası yalnızca yerel lab içindir.
+
+```text
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh create users -r lab -s username=learner -s enabled=true -s firstName=Lab -s lastName=Learner -s email=learner@example.invalid -s emailVerified=true --config /tmp/lab-admin.config
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh set-password -r lab --username learner --new-password learner --config /tmp/lab-admin.config
+```
+
+### 7. Yapılandırmayı kontrol et ve servisleri başlat
+
+```text
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh get realms/lab --config /tmp/lab-admin.config
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh get roles -r lab --config /tmp/lab-admin.config
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh get clients -r lab -q clientId=user-service-admin --config /tmp/lab-admin.config
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh get users -r lab -q username=learner --config /tmp/lab-admin.config
+docker compose exec keycloak rm -f /tmp/lab-admin.config
 docker compose up -d --build
 docker compose ps
 ```
 
-Keycloak hazır olduktan sonra [Swagger UI](http://localhost:28080/swagger-ui.html) üzerinden User API ile kayıt ve giriş yapılabilir. İlk kurulumda manuel Keycloak CLI, Python veya ayrı bir bootstrap işlemi gerekmez. Var olan bir PostgreSQL realm'ini güncellemek için aşağıdaki **Mevcut kurulum** bölümüne bak.
-
-Başlatma ve Keycloak yönetimi için yalnızca Docker Desktop / Compose v2 gerekir. Windows CMD ve PowerShell desteklenir; Python, WSL ve Git Bash gerekmez. Python dosyaları yalnızca isteğe bağlı test otomasyonudur.
-İlk build internetten image ve dependency indirir. Business servisler host'a doğrudan açılmaz; Gateway ve yönetim/izleme arayüzlerinin yayınlanan portları loopback'e bağlıdır.
-Docker'a yaklaşık 8–12 GB RAM ayırmak iyi bir başlangıçtır.
+[Swagger UI](http://localhost:28080/swagger-ui.html) üzerinden User API ile kayıt/giriş yap.
+Realm, client, rol ve kullanıcı oluşturma tamamen CLI ile yapılır; realm JSON dosyası veya otomatik import kullanılmaz.
+Keycloak ayarları PostgreSQL volume'unda kalıcıdır; sonraki başlatmalarda 2–6. adımlar tekrar çalıştırılmaz.
+Business servisler host'a doğrudan açılmaz; yayınlanan portlar loopback'e bağlıdır.
 
 | Arayüz | URL |
 |---|---|
@@ -54,9 +118,8 @@ docker compose up -d --build
 ```
 
 Eski Keycloak H2 verileri `keycloak-data` volume'unda bırakılır; otomatik olarak PostgreSQL'e taşınmaz.
-Yeni PostgreSQL ilk açılışta `realm.json` içeriğiyle başlar. Önceden oluşturulmuş H2 kullanıcılarını korumak gerekiyorsa
-Keycloak realm export/import ile ayrıca taşı; eski volume'u silme. Var olan PostgreSQL realm'lerinde startup import
-mevcut realm'i üzerine yazmaz; Admin Console > Realm settings > Login > User registration ayarını kontrol et.
+Yeni PostgreSQL boşsa yukarıdaki ilk kurulum CLI adımlarını uygula. Önceden oluşturulmuş H2 kullanıcılarının
+PostgreSQL'e taşınması ayrı bir veri migration işlemidir; eski volume'u silme. Mevcut PostgreSQL realm'leri korunur.
 `docker compose down -v` tüm DB volume'larını siler; normal durdurmada `docker compose down` kullan.
 
 ### İsteğe bağlı kayıt ve kalıcılık testi
@@ -82,7 +145,7 @@ User Service, Keycloak Admin REST API üzerinden confidential service account (c
 ile identity oluşturur; Keycloak UUID'sini kendi profil tablosunda primary key olarak saklar.
 Parola yalnızca Keycloak'a gönderilir, User DB'de tutulmaz. Master admin yalnızca yerel konfigürasyon CLI'sinde
 kullanılır; User Service'in yetkisi realm-management/manage-users ile sınırlıdır.
-İlk kurulum realm.json ile yapılır; mevcut realm değişiklikleri Keycloak'un resmi Admin CLI'si ile uygulanır.
+İlk kurulum ve mevcut realm değişiklikleri Keycloak'un resmi Admin CLI'si ile uygulanır.
 Yerel secret varsayılanı sadece lab içindir.
 
 Kayıt başarılı olduğunda HTTP 201 ile mevcut profil alanlarına ek olarak `access_token`, `refresh_token`,
@@ -146,9 +209,9 @@ git pull
 docker compose up -d --build --remove-orphans
 ```
 
-Bu komut mevcut uygulama image'larını günceller, volume'ları korur. `realm.json` sadece realm yokken yüklenir;
-mevcut `lab` realm'inde eksik rol/client varsa aşağıdaki CLI adımları bir defa uygulanır.
-Normal restart sırasında bu işlemler tekrar yapılmaz. İlk kurulumda bu yönetim adımlarını atla.
+Bu komut mevcut uygulama image'larını günceller, volume'ları ve CLI ile oluşturulmuş realm'i korur.
+Mevcut `lab` realm'inde eksik rol/client varsa aşağıdaki CLI adımları bir defa uygulanır.
+Realm hiç yoksa ilk kurulum bölümünü uygula. Normal restart sırasında yönetim işlemleri tekrar yapılmaz.
 Önceden oluşturulmuş kullanıcıları korumak için `docker compose down -v` çalıştırma.
 
 #### 1. Yönetim oturumu aç
@@ -288,7 +351,7 @@ YAML ve JSON 2 boşlukla yazılır.
 
 ## GitLab
 
-GitHub reposunu GitLab'e import et veya mirror kur. Container Registry aç, Docker-in-Docker çalıştırabilen privileged runner ile image job'larını, ayrı güvenilir Docker host'ta `lab-shell` tag'li shell runner ile manuel deploy job'ını çalıştır. Shell runner Bash, Python 3, curl, Docker Compose v2 gerektirir. Pipeline commit SHA tag'iyle 5 image üretir ve deploy eder. Deployment loopback'te kalır; uzaktan erişim için SSH tunnel veya güvenli reverse proxy gerekir. Önceki commit SHA ile IMAGE_TAG değiştirip compose pull/up yaparak app rollback denenebilir; DB migration rollback otomatik değildir. GitLab runner kurulumu ve gerçek deployment yapılmadı.
+GitHub reposunu GitLab'e import et veya mirror kur. İlk deploy öncesinde hedef Docker host'ta yukarıdaki Keycloak CLI kurulumunu bir kez tamamla (mevcut realm varsa yeniden oluşturma). Container Registry aç, Docker-in-Docker çalıştırabilen privileged runner ile image job'larını, ayrı güvenilir Docker host'ta `lab-shell` tag'li shell runner ile manuel deploy job'ını çalıştır. Shell runner Bash, Python 3, curl, Docker Compose v2 gerektirir. Pipeline commit SHA tag'iyle 5 image üretir ve deploy eder. Deployment loopback'te kalır; uzaktan erişim için SSH tunnel veya güvenli reverse proxy gerekir. Önceki commit SHA ile IMAGE_TAG değiştirip compose pull/up yaparak app rollback denenebilir; DB migration rollback otomatik değildir. GitLab runner kurulumu ve gerçek deployment yapılmadı.
 
 ## Kapsam ve sonraki laboratuvarlar
 

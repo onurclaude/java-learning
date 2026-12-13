@@ -52,16 +52,17 @@ Gateway, User ve Product Service rol kontrolü yapar.
 
 ## Windows ve CLI kuralları (zorunlu)
 
-- Normal başlatma yalnızca `docker compose up -d --build` ile yapılır. İlk realm tanımları `realm.json` içindedir.
+- İlk kurulumda `docker compose up -d keycloak` sonrası realm, client, service account, roller ve eğitim kullanıcısı resmi Keycloak CLI komutlarıyla oluşturulur. Realm JSON veya `--import-realm` kullanma.
+- CLI kurulumu tamamlandıktan sonra normal başlatma `docker compose up -d --build` ile yapılır.
 - Windows CMD ve PowerShell'de çalışabilen doğrudan resmi Docker/Keycloak CLI komutlarını kullan.
 - Başlatma, kurulum veya yönetim için özel Python, Bash veya PowerShell scripti/sarmalayıcı oluşturma.
 - Python yalnızca test otomasyonunda kullanılabilir; normal kullanıcıdan Python çalıştırmasını isteme.
 - Keycloak Admin CLI yalnızca Docker container içinde `docker compose exec keycloak /opt/keycloak/bin/kcadm.sh` ile çağrılır.
 - README'deki yönetim komutlarının tamamında aynı `--config /tmp/lab-admin.config` oturum dosyasını kullan.
-- İlk kurulum ile mevcut realm güncellemesini ayrı anlat; realm import mevcut realm'i değiştirmez. Kullanıcı verisini silme.
+- İlk kurulum ile mevcut realm güncellemesini ayrı anlat; mevcut realm'i tekrar oluşturma, kullanıcı verisini silme.
 - Kod/konfigürasyon değişiklikleriyle beraber README ve CLAUDE.md dosyalarını güncelle; sohbet mesajı tek başına yeterli değildir.
 - Tamamlandı demeden önce CI sonucunu kontrol et, başarısız veya bekleyen testleri açıkça belirt.
 
 ## Doğrulama (CI/test, normal başlatma için gerekli değil)
 
-`mvn -B verify`, ardından `docker compose up -d --build` ve `python scripts/smoke.py` ve `python scripts/keycloak_smoke.py` ve `python scripts/user_smoke.py`. CI Keycloak kalıcılığını ayrıca `--recreate` ile doğrular.
+`mvn -B verify`, ardından README'deki doğrudan CLI ile ilk kurulum (realm mevcut değilse), `docker compose up -d --build` ve `python scripts/smoke.py` ve `python scripts/keycloak_smoke.py` ve `python scripts/user_smoke.py`. CI Keycloak kalıcılığını ayrıca `--recreate` ile doğrular.
