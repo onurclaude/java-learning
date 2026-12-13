@@ -17,6 +17,12 @@ spring:
         connect-timeout: 1000
         response-timeout: 5s
       routes:
+        - id: user
+          uri: ${USER_URL:http://localhost:8084}
+          predicates:
+            - Path=/api/users,/api/users/**
+          metadata:
+            response-timeout: 30000
         - id: order
           uri: ${ORDER_URL:http://localhost:8081}
           predicates:

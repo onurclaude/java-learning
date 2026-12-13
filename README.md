@@ -67,6 +67,39 @@ CI ayrıca `python3 scripts/keycloak_smoke.py --recreate` çalıştırır: gerç
 yeni kullanıcıyla JWT alır, Gateway'e erişir, PostgreSQL'de kullanıcı kaydını doğrular ve Keycloak container'ını
 yeniden oluşturarak aynı hesabın devam ettiğini test eder. `--recreate` yalnızca test ortamında kullanılmalıdır.
 
+## User Service
+
+`user-service` kendi PostgreSQL veritabanına (`user-db`, `user-data`) sahiptir.
+Kullanıcı kaydı Gateway üzerinden `POST /api/users/register` ile yapılır:
+
+```bash
+curl -X POST http://localhost:28080/api/users/register \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"onur-demo","email":"onur@example.invalid","firstName":"Onur","lastName":"Demo","password":"DemoPassword123!"}'
+```
+
+User Service, Keycloak Admin REST API üzerinden confidential service account (client credentials)
+ile identity oluşturur; Keycloak UUID'sini kendi profil tablosunda primary key olarak saklar.
+Parola yalnızca Keycloak'a gönderilir, User DB'de tutulmaz. Master admin yalnızca bootstrap container'ında
+kullanılır; User Service'in yetkisi realm-management/manage-users ile sınırlıdır.
+Bootstrap mevcut realm'de de client'ı idempotent olarak oluşturur/günceller.
+Yerel secret varsayılanı sadece lab içindir.
+
+Kayıttan sonra Keycloak'tan JWT alınır (tarayıcı için Authorization Code + PKCE, lab CLI için direct grant).
+`GET /api/users/me`, `PUT /api/users/me` (body: `{"displayName":"Onur"}`) ve
+`DELETE /api/users/me` geçerli JWT gerektirir; kullanıcı kimliği body/header değil JWT sub claim'inden gelir.
+User Service JWT'yi Gateway'den bağımsız doğrular. Keycloak native kayıt veya learner kullanıcısı
+ilk profil erişiminde yerel profil ile eşleştirilir. Display name User DB'de, identity/parola Keycloak'ta yönetilir.
+
+Kayıt sırasında yerel insert başarısız ve commit olmadığı doğrulanırsa Keycloak kaydı silinerek telafi edilir.
+Belirsiz timeout veya başarısız telafi durumları loglanır; otomatik reconciliation henüz yok.
+Hesap silmede önce Keycloak sonra profil silinir; iki DB arasında atomik transaction yoktur.
+Silinmiş hesabın daha önce alınmış JWT'si diğer servislerde süresi dolana kadar geçerli olabilir.
+Rate limit, e-posta doğrulama, API audience/role ve tenant yetkilendirmesi production için ayrıca gereklidir.
+
+`python3 scripts/user_smoke.py`: kayıt, duplicate/invalid kayıt, anonim erişim reddi, login, profil,
+DB'de parola olmaması ve hesap silme senaryolarını test eder.
+
 ## Sipariş
 
 ```bash
@@ -125,11 +158,11 @@ YAML ve JSON 2 boşlukla yazılır.
 
 ## GitLab
 
-GitHub reposunu GitLab'e import et veya mirror kur. Container Registry aç, Docker-in-Docker çalıştırabilen privileged runner ile image job'larını, ayrı güvenilir Docker host'ta `lab-shell` tag'li shell runner ile manuel deploy job'ını çalıştır. Shell runner Bash, Python 3, curl, Docker Compose v2 gerektirir. Pipeline commit SHA tag'iyle 4 image üretir ve deploy eder. Deployment loopback'te kalır; uzaktan erişim için SSH tunnel veya güvenli reverse proxy gerekir. Önceki commit SHA ile IMAGE_TAG değiştirip compose pull/up yaparak app rollback denenebilir; DB migration rollback otomatik değildir. GitLab runner kurulumu ve gerçek deployment yapılmadı.
+GitHub reposunu GitLab'e import et veya mirror kur. Container Registry aç, Docker-in-Docker çalıştırabilen privileged runner ile image job'larını, ayrı güvenilir Docker host'ta `lab-shell` tag'li shell runner ile manuel deploy job'ını çalıştır. Shell runner Bash, Python 3, curl, Docker Compose v2 gerektirir. Pipeline commit SHA tag'iyle 5 image üretir ve deploy eder. Deployment loopback'te kalır; uzaktan erişim için SSH tunnel veya güvenli reverse proxy gerekir. Önceki commit SHA ile IMAGE_TAG değiştirip compose pull/up yaparak app rollback denenebilir; DB migration rollback otomatik değildir. GitLab runner kurulumu ve gerçek deployment yapılmadı.
 
 ## Kapsam ve sonraki laboratuvarlar
 
-Mevcut: üç business service + gateway, DB, Kafka, outbox, Saga, CQRS-lite, Redis, Keycloak, Resilience4j, OTel, Jaeger, Loki, Prometheus, Grafana, GitLab pipeline taslağı.
+Mevcut: dört business service + gateway, DB, Kafka, outbox, Saga, CQRS-lite, Redis, Keycloak, Resilience4j, OTel, Jaeger, Loki, Prometheus, Grafana, GitLab pipeline taslağı.
 Sonraki: Debezium CDC, full CQRS async projection, WireMock, ArchUnit, JMeter load plan, tail sampling, distributed cache locks, integration test genişletme, dashboards/alerts, güvenli CI/deploy.
 Her push için GitHub Actions Microservices CI Maven, Testcontainers, Compose ve smoke testlerini çalıştırır. En güncel commit için Actions sonucunu kontrol edin; bu bir production-ready sistem değildir.
 

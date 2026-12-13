@@ -31,12 +31,24 @@ jobs:
               root = ET.parse(file).getroot()
               assert int(root.attrib['tests']) > 0 and int(root.attrib['skipped']) == 0
           PY
+      - name: Ensure user service unit tests ran
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          files = glob.glob('user-service/target/surefire-reports/TEST-*UserServiceTest.xml')
+          assert files, 'User service test report missing'
+          for file in files:
+              root = ET.parse(file).getroot()
+              assert int(root.attrib['tests']) >= 4 and int(root.attrib['skipped']) == 0
+          PY
       - name: Validate Compose configuration
         run: docker compose config --quiet
       - name: Build and start lab
         run: docker compose up -d --build
       - name: Keycloak registration, PostgreSQL and persistence
         run: python3 scripts/keycloak_smoke.py --recreate
+      - name: User service registration, profile and account deletion
+        run: python3 scripts/user_smoke.py
       - name: Smoke tests (JWT, order, idempotency, stock compensation)
         run: bash scripts/smoke.sh
       - name: Check observability endpoints

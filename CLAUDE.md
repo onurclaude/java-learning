@@ -4,7 +4,7 @@ Java 21 / Spring Boot 3.4 / Maven / Docker Compose ile mikroservis öğrenme pro
 
 ## Mimari: Layered Architecture
 
-Business servisler (`order-service`, `product-service`, `payment-service`) hexagonal (ports & adapters) yapıdan
+Business servisler (`order-service`, `product-service`, `payment-service`, `user-service`) hexagonal (ports & adapters) yapıdan
 klasik katmanlı mimariye döndürüldü. Akış: `controller -> service -> repository`.
 
 - `controller`: HTTP giriş noktası.
@@ -43,6 +43,9 @@ Her kod doğru formatlanmış yazılmalı; commit'ten önce IntelliJ `Ctrl+Alt+L
 Keycloak kendi PostgreSQL container'ını (`keycloak-db`) ve `keycloak-db-data` volume'unu kullanır.
 Kullanıcı kaydı Keycloak native registration formundan yapılır; ayrı business user/password tablosu ekleme.
 Eski H2 volume'unu silme, migration otomatik değildir. Lab direct grant yalnızca smoke/curl içindir.
+
+User Service kendi PostgreSQL'ini kullanır; kayıt Keycloak Admin REST API üzerinden ve sınırlı service account ile yapılır.
+User DB'de parola tutulmaz; profil işlemleri JWT sub ile yetkilendirilir.
 
 ## Doğrulama
 

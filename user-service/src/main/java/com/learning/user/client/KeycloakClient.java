@@ -1,0 +1,154 @@
+package com.learning.user.client;
+
+import com.learning.user.dto.RegisterRequest;
+import java.net.URI;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.server.ResponseStatusException;
+
+@Component
+public class KeycloakClient {
+
+    private final RestClient http;
+    private final String realm;
+    private final String clientId;
+    private final String clientSecret;
+
+    public KeycloakClient(
+            RestClient keycloakRestClient,
+            @Value("${keycloak.realm}") String realm,
+            @Value("${keycloak.client-id}") String clientId,
+            @Value("${keycloak.client-secret}") String clientSecret
+    ) {
+        this.http = keycloakRestClient;
+        this.realm = realm;
+        this.clientId = clientId;
+        this.clientSecret = clientSecret;
+    }
+
+    public UUID create(RegisterRequest request) {
+        String token = adminToken();
+        Map<String, Object> body = Map.of(
+                "username", request.username(),
+                "email", request.email(),
+                "firstName", request.firstName(),
+                "lastName", request.lastName(),
+                "enabled", true,
+                "emailVerified", false,
+                "credentials", List.of(Map.of("type", "password", "value", request.password(), "temporary", false))
+        );
+
+        try {
+            URI location = http.post()
+                    .uri("/admin/realms/{realm}/users", realm)
+                    .headers(headers -> headers.setBearerAuth(token))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .toBodilessEntity()
+                    .getHeaders()
+                    .getLocation();
+            if (location == null) {
+                throw unavailable();
+            }
+
+            String path = location.getPath();
+            return UUID.fromString(path.substring(path.lastIndexOf('/') + 1));
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() == 409) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Username or email already exists");
+            }
+            if (ex.getStatusCode().value() == 400) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Keycloak rejected registration");
+            }
+            throw unavailable();
+        } catch (RestClientException | IllegalArgumentException ex) {
+            throw unavailable();
+        }
+    }
+
+    public Identity find(UUID id) {
+        String token = adminToken();
+        try {
+            Identity identity = http.get()
+                    .uri("/admin/realms/{realm}/users/{id}", realm, id)
+                    .headers(headers -> headers.setBearerAuth(token))
+                    .retrieve()
+                    .body(Identity.class);
+            if (identity == null || !identity.enabled()) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User is not active");
+            }
+            return identity;
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() == 404) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User no longer exists");
+            }
+            throw unavailable();
+        } catch (RestClientException ex) {
+            throw unavailable();
+        }
+    }
+
+    public void delete(UUID id) {
+        String token = adminToken();
+        try {
+            http.delete()
+                    .uri("/admin/realms/{realm}/users/{id}", realm, id)
+                    .headers(headers -> headers.setBearerAuth(token))
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() != 404) {
+                throw unavailable();
+            }
+        } catch (RestClientException ex) {
+            throw unavailable();
+        }
+    }
+
+    private String adminToken() {
+        var fields = new LinkedMultiValueMap<String, String>();
+        fields.add("grant_type", "client_credentials");
+        fields.add("client_id", clientId);
+        fields.add("client_secret", clientSecret);
+
+        try {
+            Map<String, Object> response = http.post()
+                    .uri("/realms/{realm}/protocol/openid-connect/token", realm)
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body(fields)
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<Map<String, Object>>() {
+                    });
+            if (response == null || !(response.get("access_token") instanceof String token)) {
+                throw unavailable();
+            }
+            return token;
+        } catch (RestClientException ex) {
+            throw unavailable();
+        }
+    }
+
+    private ResponseStatusException unavailable() {
+        return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Identity service unavailable");
+    }
+
+    public record Identity(
+            String username,
+            String email,
+            String firstName,
+            String lastName,
+            boolean enabled
+    ) {
+    }
+}

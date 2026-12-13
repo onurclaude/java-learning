@@ -39,6 +39,19 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+  user-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: userdb
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-lab}
+    volumes:
+      - user-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab -d userdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
   redis:
     image: redis:7.4-alpine
     healthcheck:
@@ -112,6 +125,18 @@ services:
     depends_on:
       keycloak-db:
         condition: service_healthy
+  keycloak-user-init:
+    image: quay.io/keycloak/keycloak:26.1.4
+    entrypoint: ["/bin/bash", "/opt/keycloak/bootstrap-user-service.sh"]
+    environment:
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KEYCLOAK_USER_SERVICE_SECRET: ${KEYCLOAK_USER_SERVICE_SECRET:-local-user-service-secret}
+    volumes:
+      - ./infra/keycloak/bootstrap-user-service.sh:/opt/keycloak/bootstrap-user-service.sh:ro
+    depends_on:
+      keycloak:
+        condition: service_started
+    restart: "no"
   jaeger:
     image: jaegertracing/all-in-one:1.68.0
     environment:
@@ -231,6 +256,34 @@ services:
         condition: service_healthy
       otel-collector:
         condition: service_started
+  user-service:
+    image: ${IMAGE_PREFIX:-java-learning}/user-service:${IMAGE_TAG:-local}
+    build:
+      context: .
+      args:
+        MODULE: user-service
+    environment:
+      OTEL_SERVICE_NAME: user-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_TRACES_SAMPLER: parentbased_always_on
+      OTEL_INSTRUMENTATION_LOGBACK_APPENDER_ENABLED: "true"
+      DB_URL: jdbc:postgresql://user-db:5432/userdb
+      DB_PASSWORD: ${DB_PASSWORD:-lab}
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_USER_SERVICE_SECRET: ${KEYCLOAK_USER_SERVICE_SECRET:-local-user-service-secret}
+      JWT_ISSUER: ${JWT_BASE_URL:-http://localhost:28180}/realms/lab
+      JWT_JWKS: http://keycloak:8080/realms/lab/protocol/openid-connect/certs
+    depends_on:
+      user-db:
+        condition: service_healthy
+      keycloak-user-init:
+        condition: service_completed_successfully
+      otel-collector:
+        condition: service_started
   api-gateway:
     image: ${IMAGE_PREFIX:-java-learning}/api-gateway:${IMAGE_TAG:-local}
     build:
@@ -251,6 +304,7 @@ services:
       ORDER_URL: http://order-service:8080
       PRODUCT_URL: http://product-service:8080
       PAYMENT_URL: http://payment-service:8080
+      USER_URL: http://user-service:8080
       JWT_ISSUER: ${JWT_BASE_URL:-http://localhost:28180}/realms/lab
       JWT_JWKS: http://keycloak:8080/realms/lab/protocol/openid-connect/certs
     ports:
@@ -266,6 +320,7 @@ volumes:
   order-data:
   product-data:
   payment-data:
+  user-data:
   kafka-data:
   keycloak-data:
   keycloak-db-data:

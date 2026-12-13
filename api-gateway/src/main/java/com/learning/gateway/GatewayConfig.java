@@ -8,6 +8,7 @@ import org.springframework.security.config.Customizer;
 import org.springframework.cloud.gateway.filter.*;
 import org.springframework.cloud.gateway.filter.ratelimit.KeyResolver;
 import org.springframework.core.Ordered;
+import org.springframework.http.HttpMethod;
 import reactor.core.publisher.Mono;
 
 import java.util.UUID;
@@ -18,7 +19,9 @@ public class GatewayConfig {
     @Bean
     SecurityWebFilterChain security(ServerHttpSecurity http) {
         return http.csrf(ServerHttpSecurity.CsrfSpec::disable)
-                .authorizeExchange(e -> e.pathMatchers("/actuator/health/**", "/actuator/prometheus")
+                .authorizeExchange(e -> e.pathMatchers(HttpMethod.POST, "/api/users/register")
+                        .permitAll()
+                        .pathMatchers("/actuator/health/**", "/actuator/prometheus")
                         .permitAll()
                         .anyExchange()
                         .authenticated())

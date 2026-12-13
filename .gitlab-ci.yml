@@ -22,7 +22,7 @@ image:
     DOCKER_TLS_CERTDIR: ""
   parallel:
     matrix:
-      - MODULE: [api-gateway, order-service, product-service, payment-service]
+      - MODULE: [api-gateway, order-service, product-service, payment-service, user-service]
   script:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
     - docker build --build-arg MODULE="$MODULE" -t "$CI_REGISTRY_IMAGE/$MODULE:$CI_COMMIT_SHA" .
@@ -42,5 +42,6 @@ deploy:
     - docker compose config --quiet
     - docker compose pull
     - docker compose up -d --no-build --remove-orphans
+    - python3 scripts/user_smoke.py
     - bash scripts/smoke.sh
 

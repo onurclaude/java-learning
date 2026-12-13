@@ -1,0 +1,31 @@
+spring:
+  application:
+    name: user-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/userdb}
+    username: ${DB_USER:lab}
+    password: ${DB_PASSWORD:lab}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${JWT_ISSUER:http://localhost:28180/realms/lab}
+          jwk-set-uri: ${JWT_JWKS:http://localhost:28180/realms/lab/protocol/openid-connect/certs}
+keycloak:
+  base-url: ${KEYCLOAK_URL:http://localhost:28180}
+  realm: lab
+  client-id: user-service-admin
+  client-secret: ${KEYCLOAK_USER_SERVICE_SECRET:local-user-service-secret}
+server:
+  port: 8080
+  shutdown: graceful
+management:
+  server:
+    port: 8089
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  metrics:
+    tags:
+      application: ${spring.application.name}
