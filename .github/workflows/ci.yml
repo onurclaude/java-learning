@@ -39,9 +39,9 @@ jobs:
         run: bash scripts/smoke.sh
       - name: Check observability endpoints
         run: |
-          curl -fsS --retry 15 --retry-connrefused --retry-delay 2 http://localhost:9090/-/ready
-          curl -fsS --retry 15 --retry-connrefused --retry-delay 2 http://localhost:3000/api/health
-          curl -fsS --retry 15 --retry-connrefused --retry-delay 2 http://localhost:16686/api/services
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 2 http://localhost:29090/-/ready
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 2 http://localhost:23000/api/health
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 2 http://localhost:26686/api/services
       - name: Compose diagnostics
         if: always()
         run: |

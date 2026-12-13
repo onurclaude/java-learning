@@ -14,32 +14,48 @@ bash scripts/smoke.sh
 ```
 
 Docker Desktop / Compose v2; smoke için Bash, curl ve Python 3 gerekir (Windows: WSL/Git Bash).
-İlk build internetten image ve dependency indirir. Uygulamalar 8080 gateway dışında host'a açılmaz; bütün yayınlanan portlar loopback'e bağlı.
+İlk build internetten image ve dependency indirir. Uygulamalar 28080 gateway dışında host'a açılmaz; bütün yayınlanan portlar loopback'e bağlı.
 Docker'a yaklaşık 8–12 GB RAM ayırmak iyi bir başlangıçtır.
 
 | Arayüz | URL |
 |---|---|
-| Gateway | http://localhost:8080 |
-| Keycloak | http://localhost:8180 (admin/admin) |
-| Jaeger | http://localhost:16686 |
-| Prometheus | http://localhost:9090 |
-| Grafana | http://localhost:3000 (admin/admin) |
+| Gateway | http://localhost:28080 |
+| Keycloak | http://localhost:28180 (admin/admin) |
+| Jaeger | http://localhost:26686 |
+| Prometheus | http://localhost:29090 |
+| Grafana | http://localhost:23000 (admin/admin) |
 
 ## Sipariş
 
 ```bash
-TOKEN=$(curl -fsS http://localhost:8180/realms/lab/protocol/openid-connect/token \
+TOKEN=$(curl -fsS http://localhost:28180/realms/lab/protocol/openid-connect/token \
  -d 'grant_type=password&client_id=lab-cli&username=learner&password=learner' | python3 -c 'import json,sys;print(json.load(sys.stdin)["access_token"])')
-curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/products/1
-curl -X POST http://localhost:8080/api/orders -H "Authorization: Bearer $TOKEN" \
+curl -H "Authorization: Bearer $TOKEN" http://localhost:28080/api/products/1
+curl -X POST http://localhost:28080/api/orders -H "Authorization: Bearer $TOKEN" \
  -H "Content-Type: application/json" -H "Idempotency-Key: order-001" -H "X-Correlation-ID: demo-001" \
  -d '{"productId":1,"quantity":1,"simulateDecline":false}'
 # Response 202 + orderId. Replace ID in GET:
-curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/orders/ID
+curl -H "Authorization: Bearer $TOKEN" http://localhost:28080/api/orders/ID
 ```
 
 Akış: Gateway -> Order -> Product (Feign, sadece katalog/price) -> Order DB + Outbox -> Kafka -> Product reserve -> Payment -> Order confirmation.
 Ödeme reddinde Product reservation release -> Order CANCELLED. Kafka key orderId; her servis ayrı consumer group. Payment gerçek ödeme yapmaz.
+
+## Mimari
+
+Business servisler hexagonal (ports & adapters) yapıdan klasik **Layered Architecture**'a döndürüldü:
+`controller -> service -> repository`.
+
+## Portlar
+
+Makinedeki diğer Docker projeleriyle çakışmasın diye host portları değiştirildi: Gateway 8080 → 28080,
+Keycloak 8180 → 28180, Jaeger 16686 → 26686, Prometheus 9090 → 29090, Grafana 3000 → 23000.
+Container içi portlar aynı kaldı.
+
+## Kod formatı
+
+Her kod doğru formatlanmış yazılmalı. Commit'ten önce IntelliJ `Ctrl+Alt+L` uygulayın: 4 boşluk girinti,
+120 karakter satır sınırı, her ifade ayrı satırda.
 
 ## Öğrenme notları
 
