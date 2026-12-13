@@ -39,4 +39,13 @@ fi
 kcadm add-roles -r lab --uusername service-account-user-service-admin \
     --cclientid realm-management --rolename manage-users
 
-echo "Keycloak user-service service account configured"
+# Reconcile roles on both fresh and already imported realms.
+for role in USER ADMIN; do
+    if ! kcadm get "roles/$role" -r lab >/dev/null 2>&1; then
+        kcadm create roles -r lab -s "name=$role"
+    fi
+done
+
+# Only USER is inherited by new and existing holders of the realm default role.
+kcadm add-roles -r lab --rname default-roles-lab --rolename USER
+echo "Keycloak user-service service account and application roles configured"

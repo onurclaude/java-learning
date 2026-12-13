@@ -47,6 +47,8 @@ Eski H2 volume'unu silme, migration otomatik değildir. Lab direct grant yalnız
 User Service kendi PostgreSQL'ini kullanır; kayıt Keycloak Admin REST API üzerinden ve sınırlı service account ile yapılır.
 User DB'de parola tutulmaz; profil işlemleri JWT sub ile yetkilendirilir.
 Register profil + Keycloak token'larını, login/refresh yalnız token'ları döndürür.
+Keycloak realm USER default, ADMIN yalnız yönetici ataması. JWT realm_access.roles -> ROLE_*; ürün PUT ADMIN.
+Gateway, User ve Product Service rol kontrolü yapar. Mevcut realm için bootstrap scriptini yeniden çalıştır.
 
 ## Doğrulama
 

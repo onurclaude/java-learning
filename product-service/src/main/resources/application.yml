@@ -1,6 +1,12 @@
 spring:
   application:
     name: product-service
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${JWT_ISSUER:http://localhost:28180/realms/lab}
+          jwk-set-uri: ${JWT_JWKS:http://localhost:28180/realms/lab/protocol/openid-connect/certs}
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/productdb}
     username: ${DB_USER:lab}

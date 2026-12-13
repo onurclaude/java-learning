@@ -43,7 +43,7 @@ Tarayıcı Account Console, Keycloak'un kendi Authorization Code + PKCE akışı
 `lab-cli` direct grant yalnızca yerel curl/smoke deneyleri içindir; gerçek uygulamada Authorization Code + PKCE kullanılır.
 Self-registration açık, e-posta benzersizliği ve brute-force koruması etkin; SMTP/e-posta doğrulaması bu yerel ortamda kapalı.
 Uygulama servisleri kullanıcı parolası tutmaz. Gateway mevcut JWT imza ve issuer kontrolünü sürdürür.
-Bu laboratuvarda role/tenant bazlı API yetkilendirme ve kullanıcıya ait sipariş izolasyonu henüz uygulanmadı; internete açmayın.
+Uygulama rolleri USER ve ADMIN'dir. Tenant bazlı ve kullanıcıya ait sipariş izolasyonu henüz uygulanmadı; internete açmayın.
 
 ### Mevcut kurulumdan PostgreSQL'e geçiş
 
@@ -119,10 +119,46 @@ Kayıt sırasında yerel insert başarısız ve commit olmadığı doğrulanırs
 Belirsiz timeout veya başarısız telafi durumları loglanır; otomatik reconciliation henüz yok.
 Hesap silmede önce Keycloak sonra profil silinir; iki DB arasında atomik transaction yoktur.
 Silinmiş hesabın daha önce alınmış JWT'si diğer servislerde süresi dolana kadar geçerli olabilir.
-Rate limit, e-posta doğrulama, API audience/role ve tenant yetkilendirmesi production için ayrıca gereklidir.
+Auth rate limit, e-posta doğrulama, API audience ve tenant yetkilendirmesi production için ayrıca gereklidir.
 
 `python3 scripts/user_smoke.py`: kayıt token'ı, duplicate/invalid kayıt, anonim erişim reddi, login, refresh, profil,
 DB'de parola olmaması ve hesap silme senaryolarını test eder.
+
+## Rol bazlı yetkilendirme (RBAC)
+
+Keycloak realm rolleri tek yetki kaynağıdır. `USER` rolü `default-roles-lab` composite rolüne eklenir;
+yeni kayıt ve mevcut default-role sahipleri otomatik USER alır. `ADMIN` asla public registration'dan atanmaz.
+Kullanıcıların kendi User DB tablosunda ayrı bir rol kopyası tutulmaz.
+JWT `realm_access.roles` içindeki USER/ADMIN, Spring Security ROLE_USER/ROLE_ADMIN authority'lerine çevrilir;
+servis hesabı token'ları uygulama rolü vermez (`azp`: lab-cli veya account-console).
+
+| API | Yetki |
+|---|---|
+| POST /api/users/register, /login, /refresh | Public |
+| GET /api/users/me/roles | USER / ADMIN |
+| GET /api/products/**, /api/orders/**, /api/payments/** | USER / ADMIN |
+| POST /api/orders | USER / ADMIN |
+| PUT /api/products/{id} | ADMIN |
+| Kendi profil işlemleri | USER / ADMIN |
+
+Gateway ve Product Service ürün güncelleme yetkisini ayrı ayrı kontrol eder.
+User Service kendi profil erişimini de doğrular. Order/Payment ve internal ürün endpoint'i trusted Docker network
+varsayımıyla çalışmaya devam eder; order/payment nesne bazlı yetkilendirme henüz yoktur.
+
+Mevcut kurulumu veritabanlarını silmeden güncelle:
+
+```bash
+git pull
+docker compose up -d keycloak
+docker compose run --rm keycloak-user-init
+docker compose up -d --build
+```
+
+Bootstrap mevcut realm'e eksik rolleri ekler. ADMIN vermek için Keycloak Admin Console > lab > Users >
+ilgili kullanıcı > Role mapping > Assign role > ADMIN seç. Master realm admin hesabı ile uygulama ADMIN rolü farklıdır.
+Rol değişikliğinden sonra yeniden login/refresh ile yeni JWT al. Daha önce üretilen JWT süresi dolana kadar eski
+rolleri içerebilir. CI geçici bir kayıtla USER için 403, ADMIN için 204 ve yeni token'da rol iptalini doğrular.
+Public API'de rol verme endpoint'i yoktur.
 
 ## Sipariş
 
@@ -168,7 +204,7 @@ YAML ve JSON 2 boşlukla yazılır.
 - TraceID/SpanID OpenTelemetry Java agent ile W3C traceparent; outbox trace context DB'ye yazılır, relay span parent'ını geri yükler. CorrelationID Gateway'de başlar veya geçerli client değeri korunur; Kafka event payload'da taşınır. TraceID ve correlation ID farklı amaç taşır.
 - Resilience4j circuit breaker, Feign connect/read timeout, gateway Redis rate limiter (order route), Kafka retry + DLT. Redis gateway limiter için ayrı failure policy yok. Otomatik DLT replay, saga timeout/reconciliation ve real payment recovery henüz yok.
 - Observability: agent -> OTel Collector -> Jaeger/Loki; Micrometer -> Prometheus -> Grafana. Sampling local %100; production ayarı değil.
-- Security: JWT signature/issuer gateway'de; lab realm password grant yalnızca yerel demo; internal servisler trusted network varsayımıyla çalışır. Tenant/role bazlı authorization, audience validation, mTLS, gerçek secret yönetimi eklenmedi.
+- Security: JWT signature/issuer gateway'de; lab realm password grant yalnızca yerel demo; internal servisler trusted network varsayımıyla çalışır. USER/ADMIN RBAC Gateway, User ve Product servislerinde uygulanır. Tenant authorization, audience validation, mTLS, gerçek secret yönetimi eklenmedi.
 
 ## Deneyler
 

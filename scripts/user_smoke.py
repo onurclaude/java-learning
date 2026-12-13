@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the public registration and authenticated profile API through the Gateway."""
 
+import base64
 import json
 import os
 import secrets
@@ -63,6 +64,60 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
+def token_roles(token):
+    # Decode only for assertions; server-side JWT verification is exercised by HTTP calls.
+    payload = token.split(".")[1]
+    claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    return set(claims.get("realm_access", {}).get("roles", []))
+
+
+def change_admin_role(username, grant):
+    # Only the temporary test account is changed, using the local administrator.
+    require(username.startswith("api-") and username[4:].isalnum(), "Invalid test username")
+    command = "add-roles" if grant else "remove-roles"
+    script = """
+        config=$(mktemp -d)
+        trap 'rm -rf "$config"' EXIT
+        /opt/keycloak/bin/kcadm.sh config credentials --config "$config/kcadm.config" \\
+            --server http://localhost:8080 --realm master --user admin \\
+            --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1
+        /opt/keycloak/bin/kcadm.sh "$1" --config "$config/kcadm.config" \\
+            -r lab --uusername "$2" --rolename ADMIN
+    """
+    subprocess.run(
+        ["docker", "compose", "exec", "-T", "keycloak", "bash", "-ec", script, "role-test", command, username],
+        check=True,
+        capture_output=True,
+    )
+
+
+def check_role_access(user, token):
+    require("USER" in token_roles(token), "Default USER role missing")
+    require("ADMIN" not in token_roles(token), "Registration granted ADMIN")
+    require(call(f"{USERS}/me/roles", token=token) == ["USER"], "Unexpected API authorities")
+
+    product_url = f"{BASE}/api/products/2"
+    product = call(product_url, token=token)
+    body = {"name": product["name"], "priceCents": product["priceCents"]}
+    call(product_url, "PUT", body, token=token, expected=403)
+
+    change_admin_role(user["username"], True)
+    try:
+        admin_token = login(user)["access_token"]
+        require("ADMIN" in token_roles(admin_token), "ADMIN role absent from token")
+        require(call(f"{USERS}/me/roles", token=admin_token) == ["ADMIN", "USER"], "ADMIN authority missing")
+        call(product_url, "PUT", body, token=admin_token, expected=204)
+        call(product_url, "PUT", body, token=token, expected=403)
+    finally:
+        change_admin_role(user["username"], False)
+
+    ordinary_token = login(user)["access_token"]
+    require("ADMIN" not in token_roles(ordinary_token), "Revoked role still in new token")
+    call(product_url, "PUT", body, token=ordinary_token, expected=403)
+    print("RBAC smoke OK: default USER, denied write, ADMIN write, role revocation")
+    return ordinary_token
+
+
 def main():
     last_error = None
     for _ in range(90):
@@ -87,8 +142,11 @@ def main():
         "lastName": "Smoke",
         "password": secrets.token_urlsafe(24) + "aA1!",
     }
-    registered = call(f"{USERS}/register", "POST", user, expected=201)
+    # An untrusted registration payload must never grant an elevated role.
+    registered = call(f"{USERS}/register", "POST", {**user, "roles": ["ADMIN"]}, expected=201)
     check_tokens(registered)
+    require("USER" in token_roles(registered["access_token"]), "Registration token missing USER")
+    require("ADMIN" not in token_roles(registered["access_token"]), "Public registration elevated role")
     profile = {key: registered[key] for key in ("id", "username", "email", "displayName")}
     require(profile["username"] == username, "Unexpected registration response")
     require(call(f"{USERS}/me", token=registered["access_token"]) == profile, "Registration token unusable")
@@ -109,6 +167,7 @@ def main():
     require(sql(f"select id from users where username='{username}'") == profile["id"], "User DB identity mismatch")
     require(sql("select count(*) from information_schema.columns where table_name='users' "
                 "and column_name like '%password%'") == "0", "Unexpected password column")
+    token = check_role_access(user, token)
     call(f"{USERS}/me", "DELETE", token=token, expected=204)
     call(f"{USERS}/me", token=token, expected=401)
     login(user, expected=401)

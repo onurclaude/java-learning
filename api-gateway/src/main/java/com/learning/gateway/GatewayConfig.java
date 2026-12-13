@@ -4,7 +4,8 @@ import org.springframework.context.annotation.*;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.web.server.SecurityWebFilterChain;
-import org.springframework.security.config.Customizer;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.authentication.ReactiveJwtAuthenticationConverterAdapter;
 import org.springframework.cloud.gateway.filter.*;
 import org.springframework.cloud.gateway.filter.ratelimit.KeyResolver;
 import org.springframework.core.Ordered;
@@ -18,6 +19,9 @@ import java.util.UUID;
 public class GatewayConfig {
     @Bean
     SecurityWebFilterChain security(ServerHttpSecurity http) {
+        var converter = new JwtAuthenticationConverter();
+        converter.setJwtGrantedAuthoritiesConverter(new KeycloakRoleConverter());
+
         return http.csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .authorizeExchange(e -> e.pathMatchers(
                                 HttpMethod.POST, "/api/users/register", "/api/users/login", "/api/users/refresh"
@@ -28,9 +32,15 @@ public class GatewayConfig {
                         // Swagger sayfası ve API tarifleri (yalnızca yerel öğrenme ortamı)
                         .pathMatchers("/swagger-ui.html", "/swagger-ui/**", "/webjars/**", "/v3/api-docs/**")
                         .permitAll()
+                        .pathMatchers(HttpMethod.PUT, "/api/products/**")
+                        .hasRole("ADMIN")
+                        .pathMatchers("/api/users/**", "/api/orders/**", "/api/products/**", "/api/payments/**")
+                        .hasAnyRole("USER", "ADMIN")
                         .anyExchange()
-                        .authenticated())
-                .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults())).build();
+                        .denyAll())
+                .oauth2ResourceServer(o -> o.jwt(jwt -> jwt.jwtAuthenticationConverter(
+                        new ReactiveJwtAuthenticationConverterAdapter(converter))))
+                .build();
     }
 
     @Bean

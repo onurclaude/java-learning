@@ -36,5 +36,17 @@
   ],
   "duplicateEmailsAllowed": false,
   "verifyEmail": false,
-  "bruteForceProtected": true
+  "bruteForceProtected": true,
+  "roles": {
+    "realm": [
+      {
+        "name": "USER",
+        "description": "Application customer"
+      },
+      {
+        "name": "ADMIN",
+        "description": "Application administrator"
+      }
+    ]
+  }
 }
