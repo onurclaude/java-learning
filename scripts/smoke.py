@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Verify order success, idempotency and compensation without Bash."""
 
+import argparse
 import json
 import os
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -41,7 +43,7 @@ def wait_for_token():
             token = call("/api/users/login", "POST", {"username": "learner", "password": "learner"})["access_token"]
             call("/api/products/2", token=token)
             return token
-        except (OSError, ValueError, KeyError):
+        except (OSError, ValueError, KeyError, RuntimeError):
             time.sleep(2)
     raise RuntimeError("Gateway or login did not become ready")
 
@@ -56,13 +58,47 @@ def order(token, key, decline):
 
 def wait_status(token, order_id, expected):
     actual = None
-    for _ in range(60):
+    for _ in range(120):
         actual = call(f"/api/orders/{order_id}", token=token)["status"]
         if actual == expected:
             print(f"{order_id} -> {actual}")
             return
         time.sleep(1)
     raise RuntimeError(f"Expected {expected}; got {actual}")
+
+
+def docker(*args, capture=False):
+    return subprocess.run(["docker", "compose", *args], check=True, text=True, capture_output=capture)
+
+
+def sql(database, statement):
+    return docker("exec", "-T", f"{database}-db", "psql", "-U", "lab", "-d", f"{database}db",
+                  "-v", "ON_ERROR_STOP=1", "-Atc", statement, capture=True).stdout.strip()
+
+
+def recovery_test():
+    token = wait_for_token()
+    key = f"recovery-{uuid.uuid4().hex}"
+    docker("stop", "kafka")
+    try:
+        order_id = order(token, key, False)
+        if call(f"/api/orders/{order_id}", token=token)["status"] != "PENDING":
+            raise RuntimeError("Order must be pending during Kafka outage")
+    finally:
+        docker("start", "kafka")
+    wait_status(token, order_id, "CONFIRMED")
+    stock = call("/api/products/2/stock", token=token)["stock"]
+
+    # Disposable test database only: simulate loss of order-side progress, not a second payment.
+    order_id = str(uuid.UUID(order_id))
+    sql("order", f"update orders set status='PENDING', status_updated_at=now()-interval '10 minutes' "
+                 f"where id='{order_id}'; update order_view set status='PENDING' where id='{order_id}'")
+    wait_status(token, order_id, "CONFIRMED")
+    if call("/api/products/2/stock", token=token)["stock"] != stock:
+        raise RuntimeError("Saga recovery reserved stock twice")
+    if sql("payment", f"select count(*) from payments where order_id='{order_id}'") != "1":
+        raise RuntimeError("Saga recovery duplicated payment")
+    print("Recovery OK: Kafka outage and stalled saga replay")
 
 
 def main():
@@ -107,4 +143,10 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--recovery", action="store_true", help="Fault injection on disposable CI database only")
+    args = parser.parse_args()
+    if args.recovery:
+        recovery_test()
+    else:
+        main()

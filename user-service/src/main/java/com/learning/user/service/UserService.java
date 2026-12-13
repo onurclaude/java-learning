@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
@@ -45,9 +46,10 @@ public class UserService {
                 throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Registration outcome uncertain");
             }
             try {
-                keycloak.delete(id);
+                users.queueDeletion(id);
+                completeDeletion(id);
             } catch (RuntimeException compensationFailure) {
-                log.error("Registration compensation failed for userId={}; reconciliation required", id);
+                log.error("Registration compensation pending for userId={}; check deletion journal", id);
             }
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Registration could not be saved");
         }
@@ -55,16 +57,19 @@ public class UserService {
     }
 
     public UserResponse me(UUID id) {
-        // Checking Keycloak also prevents a deleted or disabled identity with a stale JWT from recreating a profile.
+        ensureNotDeleted(id);
+        // Check current Keycloak identity status, including external disable/delete operations.
         KeycloakClient.Identity identity = keycloak.find(id);
         User user = users.find(id).orElseGet(() -> {
             // Native Keycloak registration and the existing learner account are linked on first use.
             String displayName = (identity.firstName() + " " + identity.lastName()).trim();
             User profile = new User(id, identity.username(), identity.email(), displayName);
             users.insert(profile);
+            ensureNotDeleted(id);
             return users.find(id).orElseThrow();
         });
 
+        ensureNotDeleted(id);
         return response(user);
     }
 
@@ -75,9 +80,37 @@ public class UserService {
     }
 
     public void delete(UUID id) {
-        // Delete the identity first. A retry is safe when Keycloak already removed it.
+        users.queueDeletion(id);
+        try {
+            completeDeletion(id);
+        } catch (RuntimeException ex) {
+            users.retryDeletion(id);
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Account deletion pending");
+        }
+    }
+
+    public void ensureNotDeleted(UUID id) {
+        if (users.deletionRequested(id)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User deleted or pending deletion");
+        }
+    }
+
+    private void completeDeletion(UUID id) {
         keycloak.delete(id);
-        users.delete(id);
+        users.completeDeletion(id);
+    }
+
+    @Scheduled(fixedDelay = 5000)
+    public void retryDeletions() {
+        for (UUID id : users.pendingDeletions()) {
+            try {
+                completeDeletion(id);
+            } catch (RuntimeException ex) {
+                users.retryDeletion(id);
+                log.warn("Account deletion retry pending for userId={}", id);
+            }
+        }
+        users.removeDeletedProfiles();
     }
 
     private UserResponse response(User user) {

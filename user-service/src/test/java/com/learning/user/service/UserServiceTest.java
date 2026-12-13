@@ -72,11 +72,23 @@ class UserServiceTest {
     }
 
     @Test
+    void deletionFailurePersistsRetry() {
+        doThrow(new ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE))
+                .when(keycloak).delete(id);
+        var error = assertThrows(ResponseStatusException.class, () -> service.delete(id));
+        assertEquals(503, error.getStatusCode().value());
+        verify(users).queueDeletion(id);
+        verify(users).retryDeletion(id);
+        verify(users, never()).completeDeletion(id);
+    }
+
+    @Test
     void deletionRemovesIdentityAndProfile() {
         service.delete(id);
 
         var order = org.mockito.Mockito.inOrder(keycloak, users);
+        order.verify(users).queueDeletion(id);
         order.verify(keycloak).delete(id);
-        order.verify(users).delete(id);
+        order.verify(users).completeDeletion(id);
     }
 }

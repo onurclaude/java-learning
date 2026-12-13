@@ -50,6 +50,15 @@ Register profil + Keycloak token'larını, login/refresh yalnız token'ları dö
 Keycloak realm USER default, ADMIN yalnız yönetici ataması. JWT realm_access.roles -> ROLE_*; ürün PUT ADMIN.
 Gateway ve tüm business servisler JWT ve rol kontrolü yapar. Order/Payment ownership JWT sub üzerinden DB sorgusunda uygulanır. Idempotency kullanıcı bazlıdır; Kafka event'inde userId taşınır. Eski owner'sız kayıtları tahminle bir kullanıcıya atama. Sipariş fiyatı cache değil Product DB'den alınır.
 
+## Veri tutarlılığı ve hata kurtarma
+
+- Flyway ile ileri migration kullan; mevcut V1 dosyalarını değiştirme, volume silme. Mixed-version geçiş desteklenmiyor.
+- Outbox business transaction'ına dahil, relay Kafka I/O sırasında DB transaction/kilit tutmaz; lease + backoff kullanır.
+- Saga retry yalnızca immutable order event'ini yeniden sürer. Product/Payment persisted sonucu tekrar üretir; ikinci kez stok/ödeme uygulama.
+- Redis cache lease token ile Lua fencing, DB fallback, durable invalidation. Sipariş fiyatında cache kullanma.
+- User deletion ve kesin başarısız registration compensation durable retry. Belirsiz identity sonucu tahminle silinmez.
+- Kafka consumer başına ayrı DLT; körlemesine otomatik replay yok. Testleri CI'da skip etme.
+
 ## Windows ve CLI kuralları (zorunlu)
 
 - İlk kurulumda `docker compose up -d keycloak` sonrası realm, client, service account, roller ve eğitim kullanıcısı resmi Keycloak CLI komutlarıyla oluşturulur. Realm JSON veya `--import-realm` kullanma.
@@ -65,4 +74,4 @@ Gateway ve tüm business servisler JWT ve rol kontrolü yapar. Order/Payment own
 
 ## Doğrulama (CI/test, normal başlatma için gerekli değil)
 
-`mvn -B verify`, ardından README'deki doğrudan CLI ile ilk kurulum (realm mevcut değilse), `docker compose up -d --build` ve `python scripts/smoke.py` ve `python scripts/keycloak_smoke.py` ve `python scripts/user_smoke.py`. CI Keycloak kalıcılığını ayrıca `--recreate` ile doğrular.
+`mvn -B verify`, ardından README'deki doğrudan CLI ile ilk kurulum (realm mevcut değilse), `docker compose up -d --build` ve `python scripts/smoke.py` ve `python scripts/keycloak_smoke.py` ve `python scripts/user_smoke.py`. CI ayrıca WireMock, Redis Testcontainers ve atılabilir DB'de `python scripts/smoke.py --recovery` çalıştırır. CI Keycloak kalıcılığını ayrıca `--recreate` ile doğrular.

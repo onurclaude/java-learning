@@ -8,6 +8,8 @@ FROM eclipse-temurin:21-jre
 WORKDIR /app
 COPY --from=build /app.jar /app/app.jar
 COPY --from=build /agent/opentelemetry-javaagent-2.15.0.jar /app/otel.jar
-RUN groupadd -r app && useradd -r -g app app
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -r app && useradd -r -g app app
 USER app
 ENTRYPOINT ["java","-javaagent:/app/otel.jar","-jar","/app/app.jar"]

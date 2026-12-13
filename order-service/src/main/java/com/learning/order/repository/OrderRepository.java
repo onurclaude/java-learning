@@ -2,6 +2,7 @@ package com.learning.order.repository;
 
 import com.learning.order.model.Order;
 import com.learning.order.model.OrderStatus;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -57,8 +58,32 @@ public class OrderRepository {
     }
 
     public void transition(UUID id, OrderStatus status) {
-        db.update("update orders set status=? where id=?", status.name(), id);
+        db.update("update orders set status=?,status_updated_at=now(),recovery_attempts=0 where id=?",
+                status.name(), id);
         db.update("update order_view set status=?,updated_at=now() where id=?", status.name(), id);
+    }
+
+    public List<Order> lockStalled(int timeoutSeconds) {
+        return db.query("""
+                select * from orders o
+                where status in ('PENDING','AWAITING_PAYMENT','CANCELLING')
+                  and status_updated_at < now() - ? * interval '1 second'
+                  and (last_recovery_at is null or last_recovery_at < now() - ? * interval '1 second')
+                  and recovery_attempts < 5
+                  and not exists (select 1 from outbox x where x.aggregate_id=o.id and x.published_at is null)
+                order by status_updated_at limit 20 for update skip locked
+                """, mapper, timeoutSeconds, timeoutSeconds);
+    }
+
+    public void recordRecovery(UUID id) {
+        db.update("update orders set last_recovery_at=now(),recovery_attempts=recovery_attempts+1 where id=?", id);
+    }
+
+    public long exhaustedCount() {
+        return db.queryForObject("""
+                select count(*) from orders where status in ('PENDING','AWAITING_PAYMENT','CANCELLING')
+                and recovery_attempts >= 5
+                """, Long.class);
     }
 
     public Optional<Map<String, Object>> view(UUID id, UUID userId) {

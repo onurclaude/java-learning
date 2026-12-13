@@ -12,7 +12,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.*;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
 
 @Service
 public class OrderService {
@@ -62,8 +64,10 @@ public class OrderService {
     @Transactional
     public void onEvent(OrderEvent event) {
         orders.lock(event.orderId()).ifPresent(o -> {
-            if (!Objects.equals(o.userId(), event.userId())) {
-                throw new IllegalArgumentException("Event owner does not match order owner");
+            if (!Objects.equals(o.userId(), event.userId()) || o.productId() != event.productId()
+                    || o.quantity() != event.quantity() || o.amountCents() != event.amountCents()
+                    || o.simulateDecline() != event.simulateDecline()) {
+                throw new IllegalArgumentException("Event does not match order");
             }
             var next = nextStatus(o.status(), event.type());
             if (next != o.status()) {
@@ -73,7 +77,8 @@ public class OrderService {
     }
 
     public Map<String, Object> get(UUID id, UUID userId) {
-        return orders.view(id, userId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
+        return orders.view(id, userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
     }
 
     static OrderStatus nextStatus(OrderStatus current, String event) {

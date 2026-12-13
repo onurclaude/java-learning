@@ -34,6 +34,18 @@ jobs:
               root = ET.parse(file).getroot()
               assert int(root.attrib['tests']) > 0 and int(root.attrib['skipped']) == 0
           PY
+      - name: Ensure Redis integration and WireMock tests ran
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for pattern in ['product-service/target/surefire-reports/TEST-*RedisCatalogCacheTest.xml',
+                          'order-service/target/surefire-reports/TEST-*ProductClientServiceTest.xml']:
+              files = glob.glob(pattern)
+              assert files, pattern
+              for file in files:
+                  root = ET.parse(file).getroot()
+                  assert int(root.attrib['tests']) > 0 and int(root.attrib['skipped']) == 0
+          PY
       - name: Ensure user service unit tests ran
         run: |
           python3 - <<'PY'
@@ -93,6 +105,8 @@ jobs:
         run: python scripts/user_smoke.py
       - name: Smoke tests (JWT, order, idempotency, stock compensation)
         run: python scripts/smoke.py
+      - name: Kafka outage and saga recovery (disposable database)
+        run: python scripts/smoke.py --recovery
       - name: Check observability endpoints
         run: |
           curl -fsS --retry 15 --retry-connrefused --retry-delay 2 http://localhost:29090/-/ready

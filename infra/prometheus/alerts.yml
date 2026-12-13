@@ -1,0 +1,31 @@
+groups:
+  - name: lab-reliability
+    rules:
+      - alert: ServiceScrapeDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Metrics target unavailable: {{ $labels.instance }}"
+      - alert: OutboxPublishFailure
+        expr: increase(outbox_publish_total{result="failure"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox publish failed: {{ $labels.application }}"
+      - alert: SagaRecoveryExhausted
+        expr: saga_recovery_exhausted > 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Stalled saga requires investigation"
+      - alert: CatalogCacheErrors
+        expr: increase(catalog_cache_errors_total[5m]) > 5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis catalog cache errors"

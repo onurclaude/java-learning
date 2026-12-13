@@ -9,7 +9,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 
-import java.util.*;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
 
 @Service
 public class PaymentService {
@@ -26,10 +28,17 @@ public class PaymentService {
         if (!e.type().equals("STOCK_RESERVED")) {
             return;
         }
-        boolean declined = e.simulateDecline();
-        if (payments.insert(e.orderId(), e.amountCents(), declined ? "DECLINED" : "APPROVED", e.userId())) {
-            outbox.enqueue(nextEvent(e, declined ? "PAYMENT_DECLINED" : "PAYMENT_APPROVED"));
+        String status = e.simulateDecline() ? "DECLINED" : "APPROVED";
+        if (!payments.insert(e.orderId(), e.amountCents(), status, e.userId())) {
+            var existing = payments.findForEvent(e.orderId()).orElseThrow();
+            if (!Objects.equals(existing.get("user_id"), e.userId())
+                    || ((Number) existing.get("amount_cents")).longValue() != e.amountCents()
+                    || !status.equals(existing.get("status"))) {
+                throw new IllegalArgumentException("Payment replay does not match stored payment");
+            }
         }
+        // Re-emit the durable outcome on duplicate delivery; do not charge a second time.
+        outbox.enqueue(nextEvent(e, "DECLINED".equals(status) ? "PAYMENT_DECLINED" : "PAYMENT_APPROVED"));
     }
 
     public Map<String, Object> get(UUID id, UUID userId) {

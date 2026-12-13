@@ -22,6 +22,10 @@ public class PaymentRepository {
                 """, id, amount, status, userId) == 1;
     }
 
+    public Optional<Map<String, Object>> findForEvent(UUID id) {
+        return db.queryForList("select * from payments where order_id=?", id).stream().findFirst();
+    }
+
     public Optional<Map<String, Object>> find(UUID id, UUID userId) {
         return db.queryForList("select * from payments where order_id=? and user_id=?", id, userId)
                 .stream().findFirst();

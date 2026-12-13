@@ -75,7 +75,8 @@ public class UserController {
     }
 
     @GetMapping("/me/roles")
-    public List<String> roles(Authentication authentication) {
+    public List<String> roles(Authentication authentication, @AuthenticationPrincipal Jwt jwt) {
+        service.ensureNotDeleted(subject(jwt));
         return authentication.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
                 .filter(role -> role.startsWith("ROLE_"))

@@ -4,3 +4,5 @@ target/
 .env
 *.jfr
 .DS_Store
+*.jtl
+catalog-report/

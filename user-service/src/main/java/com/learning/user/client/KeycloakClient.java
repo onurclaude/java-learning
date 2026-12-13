@@ -3,6 +3,7 @@ package com.learning.user.client;
 import com.learning.user.dto.RegisterRequest;
 import com.learning.user.dto.TokenResponse;
 import java.net.URI;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -25,6 +26,8 @@ public class KeycloakClient {
     private final String clientId;
     private final String clientSecret;
     private final String loginClientId;
+    private String cachedAdminToken;
+    private Instant adminTokenExpiresAt = Instant.EPOCH;
 
     public KeycloakClient(
             RestClient keycloakRestClient,
@@ -166,7 +169,10 @@ public class KeycloakClient {
         }
     }
 
-    private String adminToken() {
+    private synchronized String adminToken() {
+        if (cachedAdminToken != null && Instant.now().isBefore(adminTokenExpiresAt)) {
+            return cachedAdminToken;
+        }
         var fields = new LinkedMultiValueMap<String, String>();
         fields.add("grant_type", "client_credentials");
         fields.add("client_id", clientId);
@@ -183,6 +189,9 @@ public class KeycloakClient {
             if (response == null || !(response.get("access_token") instanceof String token)) {
                 throw unavailable();
             }
+            long expires = response.get("expires_in") instanceof Number n ? n.longValue() : 0;
+            cachedAdminToken = token;
+            adminTokenExpiresAt = Instant.now().plusSeconds(Math.max(0, expires - 10));
             return token;
         } catch (RestClientException ex) {
             throw unavailable();

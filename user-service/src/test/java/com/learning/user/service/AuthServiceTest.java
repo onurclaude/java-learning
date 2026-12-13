@@ -9,6 +9,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.web.server.ResponseStatusException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -36,7 +38,10 @@ class AuthServiceTest {
     void setUp() {
         users = mock(UserService.class);
         keycloak = mock(KeycloakClient.class);
-        service = new AuthService(users, keycloak);
+        JwtDecoder decoder = mock(JwtDecoder.class);
+        Jwt jwt = Jwt.withTokenValue("access").header("alg", "RS256").subject(user.id().toString()).build();
+        org.mockito.Mockito.lenient().when(decoder.decode("access")).thenReturn(jwt);
+        service = new AuthService(users, keycloak, decoder);
     }
 
     @Test

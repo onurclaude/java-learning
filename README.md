@@ -173,8 +173,10 @@ User Service JWT'yi Gateway'den bağımsız doğrular. Keycloak native kayıt ve
 ilk profil erişiminde yerel profil ile eşleştirilir. Display name User DB'de, identity/parola Keycloak'ta yönetilir.
 
 Kayıt sırasında yerel insert başarısız ve commit olmadığı doğrulanırsa Keycloak kaydı silinerek telafi edilir.
-Belirsiz timeout veya başarısız telafi durumları loglanır; otomatik reconciliation henüz yok.
-Hesap silmede önce Keycloak sonra profil silinir; iki DB arasında atomik transaction yoktur.
+Kesin başarısızlıkta silme isteği `user_deletions` tablosunda kalıcı olarak tutulur ve tekrar denenir.
+Belirsiz kayıt sonucu otomatik olarak başka bir hesabı silmez; log üzerinden incelenir, başarılı login sonrası profil ilk erişimde tamamlanabilir.
+Hesap silme önce yerel tombstone kaydı oluşturur, sonra Keycloak ve profil silinir. Arıza halinde HTTP 503 döner ve worker devam eder. Login/refresh ve profil erişimi silme isteği bulunan hesabı reddeder.
+Admin service-account access token'ı süresi dolana kadar bellekte tekrar kullanılır. Profil sorgusunda Keycloak kimlik durumu kontrolü korunur. İki DB arasında atomik transaction yoktur.
 Silinmiş hesabın daha önce alınmış JWT'si diğer servislerde süresi dolana kadar geçerli olabilir.
 Gateway register/login/refresh için IP bazlı Redis rate limit (5/s, burst 20) uygular; Keycloak brute-force koruması da açıktır. Redis limiter'ın hata anındaki davranışı ve proxy/IP güveni production için ayrıca ele alınmalıdır. E-posta doğrulama, API audience ve tenant yetkilendirmesi production için ayrıca gereklidir.
 
@@ -332,13 +334,27 @@ YAML ve JSON 2 boşlukla yazılır.
 
 - Her servis kendi PostgreSQL'ini kullanır; Flyway migration, HikariCP. SQL atomic stock update, kullanıcı bazlı unique key ile idempotency, row lock ile state transition. Para integer minor unit. DB transaction sırasında HTTP çağrısı yapılmaz.
 - Klasik Layered Architecture: controller -> service -> repository. İş kuralları, transaction ve Saga state transition service katmanında; model/DTO sadece veri taşır. Feign client, Redis cache, Kafka consumer/producer ve config ayrı paketlerde; Hexagonal port/adapter ve Rich Domain Model yok. Repository'ler doğrudan JdbcTemplate kullanan Spring bileşenleridir. Outbox SQL repository'de, yayınlama messaging katmanındadır.
-- Transactional outbox tüm servislerde yerel business transaction ile yazılır; polling relay Kafka ack'ten sonra published_at günceller. Crash aralığında duplicate mümkündür; business idempotency gerekir. Debezium CDC henüz kullanılmıyor.
+- Transactional outbox aynı local transaction içinde yazılır. Relay tek event'i atomik lease ile claim eder; Kafka I/O sırasında DB transaction/kilit açık tutulmaz. Başarılı ack sonrası published_at güncellenir; hata retry/backoff, process crash lease expiry ile kurtarılır. Aggregate başına önceki unpublished event tamamlanmadan sonraki claim edilmez. At-least-once delivery ve duplicate mümkündür; CDC yok.
 - CQRS-lite: orders write model, order_view read projection, aynı DB/transaction. Ayrı read DB veya async projection yok.
-- Redis cache-aside: immutable olmayan katalog verisi, TTL + jitter, JVM içi striped lock, update sonrası eviction ve DB fallback. Stok DB'den okunur. Çok instance için distributed single-flight yok; failed eviction ve cross-instance race TTL boyunca stale veri bırakabilir.
+- Redis cache-aside: TTL + jitter, SET NX/PX ile instance'lar arası lease, Lua ile token kontrollü cache fill/release, bounded wait + DB fallback. Update ve invalidation kaydı aynı PostgreSQL transaction'ındadır; Redis hatasında worker eviction'ı tekrar dener. Invalidation eski fill lease'ini iptal eder. Katalog kısa süre stale olabilir; sipariş fiyatı ve stok authoritative DB'den alınır.
 - TraceID/SpanID OpenTelemetry Java agent ile W3C traceparent; outbox trace context DB'ye yazılır, relay span parent'ını geri yükler. CorrelationID Gateway'de başlar veya geçerli client değeri korunur; Kafka event payload'da taşınır. TraceID ve correlation ID farklı amaç taşır.
-- Resilience4j circuit breaker, Feign connect/read timeout, gateway Redis rate limiter (order route), Kafka retry + DLT. Redis gateway limiter için ayrı failure policy yok. Otomatik DLT replay, saga timeout/reconciliation ve real payment recovery henüz yok.
-- Observability: agent -> OTel Collector -> Jaeger/Loki; Micrometer -> Prometheus -> Grafana. Sampling local %100; production ayarı değil.
+- Resilience4j circuit breaker, Feign connect/read timeout, Gateway Redis rate limit (order + auth), Kafka retry ve consumer başına DLT. Saga recovery, stale order için orijinal ORDER_CREATED event'ini yeniden yayınlar; Product/Payment kalıcı sonuçlarını tekrar üretir, stok veya ödeme ikinci kez uygulanmaz. 120 saniye timeout, durum başına 5 retry. Genel DLT otomatik replay yapılmaz; hatalı payload veya tükenen saga manuel incelenir. Redis gateway limiter ayrı fail-closed policy içermez. Gerçek ödeme recovery bu lab kapsamında değil.
+- Observability: agent -> OTel Collector -> Jaeger/Loki; Micrometer -> Prometheus -> Grafana. Outbox pending/publish, Saga recovery ve cache hata metrikleri için Prometheus alert kuralları var; Alertmanager teslimatı yok. Sampling local %100; production ayarı değil.
 - Security: JWT signature/issuer ve USER/ADMIN RBAC Gateway ve tüm business servislerde; lab realm password grant yalnızca yerel demo. Order/Payment ownership JWT sub ile doğrulanır; internal fiyat endpoint'i de JWT gerektirir. Kafka/DB trusted network varsayımıyla çalışır. Tenant authorization, audience validation, mTLS, gerçek secret yönetimi eklenmedi.
+
+## Operasyon ve hata kurtarma
+
+- Mevcut kurulumdan geçişte `docker compose stop api-gateway order-service product-service payment-service user-service` ardından `git pull` ve `docker compose up -d --build` kullan. Flyway migration'ları verileri korur. Keycloak CLI adımlarını tekrarlama; volume silme.
+- Kafka volume izinleri doğrudan `chown` ile düzeltilir. Postgres, Redis, Kafka ve uygulama healthcheck'leri Compose `CMD` kullanır. `docker compose ps` ile kontrol et.
+- MVC servislerinde RFC 9457 ProblemDetail desteği etkin; Gateway/Spring Security 401/403 hata gövdeleri henüz ortak sözleşmeye taşınmadı.
+- DLT incelemesi, örneğin Order Service için doğrudan Kafka CLI ile yapılır:
+
+```text
+docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic order-events.order-service.DLT --from-beginning --max-messages 10 --timeout-ms 10000 --property print.key=true
+```
+
+DLT kayıtlarını körlemesine geri yayınlama; event payload/key ve hata nedenini incele. Saga recovery sadece bilinen order event zincirini tekrar sürer. Recovery denemeleri dolarsa Prometheus `saga_recovery_exhausted` alarmı ve DB kayıtlarıyla incele. DLT kayıtları otomatik silinmez.
 
 ## Deneyler
 
@@ -348,8 +364,20 @@ YAML ve JSON 2 boşlukla yazılır.
 4. `docker compose stop redis` ile product cache fallback (gateway order limiter ayrı etkilenir). Yeniden başlat.
 5. Jaeger'da api-gateway trace'ini aç; HTTP, JDBC, Kafka ve outbox.publish span'larını incele. Grafana Explore Loki: service_name etiketiyle logları bul.
 6. PromQL: `sum(rate(http_server_requests_seconds_count[1m])) by (application)`, `sum(rate(catalog_cache_requests_total[1m])) by (result)`, `hikaricp_connections_active`, `jvm_memory_used_bytes`.
-7. `mvn verify`: OrderService unit test; Docker varsa Testcontainers ile concurrent stock test. Docker yoksa integration test skip edilir.
+7. `mvn verify`: unit test, WireMock HTTP hata/timeout ve Circuit Breaker testi, Docker varsa PostgreSQL concurrent stock ve Redis lease/fencing Testcontainers testleri. CI integration testlerin skip edilmediğini doğrular.
 8. DB: `docker compose exec order-db psql -U lab -d orderdb`, `select * from outbox order by created_at desc;`, `explain analyze select * from order_view where status='CONFIRMED';`.
+
+## JMeter performans testi (isteğe bağlı)
+
+`performance/catalog-load.jmx` Gateway üzerinden katalog okuma yükünü test eder; sipariş/ödeme oluşturmaz.
+Apache JMeter 5.6.3 ve Java kuruluysa Windows terminalinden resmi JMeter CLI çalıştırılabilir.
+Önce User Service login ile geçerli USER access token al; TOKEN_HERE yerine geçici token'ı yaz:
+
+```text
+jmeter -n -t performance/catalog-load.jmx -JaccessToken=TOKEN_HERE -Jthreads=10 -Jramp=5 -Jduration=30 -l catalog-results.jtl -e -o catalog-report
+```
+
+Token komut geçmişinde görünebilir; yalnızca yerel demo hesabı kullan. Test başlamadan token'ın yeterli süre geçerli olduğundan emin ol. Her çalıştırmada yeni rapor klasörü kullan. JMeter raporunda p95/p99, throughput ve hata oranına, Prometheus/Grafana'da HTTP latency, cache hit/miss ve DB pool saturation değerlerine bak. Bu yük planı CI'da performans SLA doğrulaması olarak çalıştırılmıyor.
 
 ## GitLab
 
@@ -358,6 +386,6 @@ GitHub reposunu GitLab'e import et veya mirror kur. İlk deploy öncesinde hedef
 ## Kapsam ve sonraki laboratuvarlar
 
 Mevcut: dört business service + gateway, DB, Kafka, outbox, Saga, CQRS-lite, Redis, Keycloak, Resilience4j, OTel, Jaeger, Loki, Prometheus, Grafana, GitLab pipeline taslağı.
-Sonraki: Debezium CDC, full CQRS async projection, WireMock, ArchUnit, JMeter load plan, tail sampling, distributed cache locks, integration test genişletme, dashboards/alerts, güvenli CI/deploy.
+Sonraki: Debezium CDC, full CQRS async projection, ArchUnit, tail sampling, genişletilmiş failure testleri, Alertmanager, güvenli CI/deploy. CI ayrıca iki kullanıcı izolasyonu, Kafka kesintisi ve stale Saga replay testlerini çalıştırır. `python scripts/smoke.py --recovery` sadece atılabilir test DB'sinde çalıştırılmalıdır; test bilinçli olarak sipariş durumunu değiştirir.
 Her push için GitHub Actions Microservices CI Maven, Testcontainers, Compose ve smoke testlerini çalıştırır. En güncel commit için Actions sonucunu kontrol edin; bu bir production-ready sistem değildir.
 
