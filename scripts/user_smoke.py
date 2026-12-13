@@ -62,16 +62,18 @@ def require(condition, message):
 
 
 def main():
+    last_error = None
     for _ in range(90):
         try:
             call(f"{USERS}/me", expected=401)
             # A validation error confirms the registration route and user-service are reachable.
             call(f"{USERS}/register", "POST", {}, expected=400)
             break
-        except (OSError, RuntimeError):
+        except (OSError, RuntimeError) as error:
+            last_error = error
             time.sleep(2)
     else:
-        raise RuntimeError("User service did not become ready")
+        raise RuntimeError(f"User service did not become ready: {last_error}")
 
     username = f"api-{secrets.token_hex(8)}"
     user = {
