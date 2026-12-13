@@ -11,6 +11,17 @@
       "directAccessGrantsEnabled": true,
       "standardFlowEnabled": false,
       "protocol": "openid-connect"
+    },
+    {
+      "clientId": "user-service-admin",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KEYCLOAK_USER_SERVICE_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false
     }
   ],
   "users": [
@@ -32,6 +43,16 @@
         "default-roles-lab"
       ],
       "requiredActions": []
+    },
+    {
+      "username": "service-account-user-service-admin",
+      "enabled": true,
+      "serviceAccountClientId": "user-service-admin",
+      "clientRoles": {
+        "realm-management": [
+          "manage-users"
+        ]
+      }
     }
   ],
   "duplicateEmailsAllowed": false,
@@ -46,7 +67,30 @@
       {
         "name": "ADMIN",
         "description": "Application administrator"
+      },
+      {
+        "name": "default-roles-lab",
+        "composite": true,
+        "clientRole": false,
+        "composites": {
+          "realm": [
+            "USER",
+            "offline_access",
+            "uma_authorization"
+          ],
+          "client": {
+            "account": [
+              "manage-account",
+              "view-profile"
+            ]
+          }
+        }
       }
     ]
+  },
+  "defaultRole": {
+    "name": "default-roles-lab",
+    "composite": true,
+    "clientRole": false
   }
 }

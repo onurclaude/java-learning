@@ -10,10 +10,10 @@ git clone https://github.com/onurclaude/java-learning.git
 cd java-learning
 docker compose up -d --build
 docker compose ps
-bash scripts/smoke.sh
+python scripts/smoke.py
 ```
 
-Docker Desktop / Compose v2; smoke için Bash, curl ve Python 3 gerekir (Windows: WSL/Git Bash).
+Docker Desktop / Compose v2 yeterlidir. Test ve mevcut realm konfigürasyonu için Python 3 gerekir; Windows CMD veya PowerShell desteklenir, WSL/Git Bash gerekmez.
 İlk build internetten image ve dependency indirir. Uygulamalar 28080 gateway dışında host'a açılmaz; bütün yayınlanan portlar loopback'e bağlı.
 Docker'a yaklaşık 8–12 GB RAM ayırmak iyi bir başlangıçtır.
 
@@ -61,10 +61,10 @@ mevcut realm'i üzerine yazmaz; Admin Console > Realm settings > Login > User re
 ### Kayıt ve kalıcılık testi
 
 ```bash
-python3 scripts/keycloak_smoke.py
+python scripts/keycloak_smoke.py
 ```
 
-CI ayrıca `python3 scripts/keycloak_smoke.py --recreate` çalıştırır: gerçek kayıt formunu doldurur,
+CI ayrıca `python scripts/keycloak_smoke.py --recreate` çalıştırır: gerçek kayıt formunu doldurur,
 yeni kullanıcıyla JWT alır, Gateway'e erişir, PostgreSQL'de kullanıcı kaydını doğrular ve Keycloak container'ını
 yeniden oluşturarak aynı hesabın devam ettiğini test eder. `--recreate` yalnızca test ortamında kullanılmalıdır.
 
@@ -81,9 +81,9 @@ curl -X POST http://localhost:28080/api/users/register \
 
 User Service, Keycloak Admin REST API üzerinden confidential service account (client credentials)
 ile identity oluşturur; Keycloak UUID'sini kendi profil tablosunda primary key olarak saklar.
-Parola yalnızca Keycloak'a gönderilir, User DB'de tutulmaz. Master admin yalnızca bootstrap container'ında
+Parola yalnızca Keycloak'a gönderilir, User DB'de tutulmaz. Master admin yalnızca yerel konfigürasyon CLI'sinde
 kullanılır; User Service'in yetkisi realm-management/manage-users ile sınırlıdır.
-Bootstrap mevcut realm'de de client'ı idempotent olarak oluşturur/günceller.
+İlk kurulum realm.json ile yapılır; mevcut realm konfigürasyonu için portable CLI kullanılır.
 Yerel secret varsayılanı sadece lab içindir.
 
 Kayıt başarılı olduğunda HTTP 201 ile mevcut profil alanlarına ek olarak `access_token`, `refresh_token`,
@@ -121,7 +121,7 @@ Hesap silmede önce Keycloak sonra profil silinir; iki DB arasında atomik trans
 Silinmiş hesabın daha önce alınmış JWT'si diğer servislerde süresi dolana kadar geçerli olabilir.
 Auth rate limit, e-posta doğrulama, API audience ve tenant yetkilendirmesi production için ayrıca gereklidir.
 
-`python3 scripts/user_smoke.py`: kayıt token'ı, duplicate/invalid kayıt, anonim erişim reddi, login, refresh, profil,
+`python scripts/user_smoke.py`: kayıt token'ı, duplicate/invalid kayıt, anonim erişim reddi, login, refresh, profil,
 DB'de parola olmaması ve hesap silme senaryolarını test eder.
 
 ## Rol bazlı yetkilendirme (RBAC)
@@ -150,15 +150,30 @@ Mevcut kurulumu veritabanlarını silmeden güncelle:
 ```bash
 git pull
 docker compose up -d keycloak
-docker compose run --rm keycloak-user-init
+python scripts/lab.py configure-keycloak
 docker compose up -d --build
 ```
 
-Bootstrap mevcut realm'e eksik rolleri ekler. ADMIN vermek için Keycloak Admin Console > lab > Users >
+Konfigürasyon CLI'si mevcut realm'e eksik rolleri ekler. ADMIN vermek için Keycloak Admin Console > lab > Users >
 ilgili kullanıcı > Role mapping > Assign role > ADMIN seç. Master realm admin hesabı ile uygulama ADMIN rolü farklıdır.
+Alternatif olarak Windows CMD/PowerShell üzerinden:
+```
+python scripts/lab.py grant-admin onur-demo
+python scripts/lab.py revoke-admin onur-demo
+```
 Rol değişikliğinden sonra yeniden login/refresh ile yeni JWT al. Daha önce üretilen JWT süresi dolana kadar eski
 rolleri içerebilir. CI geçici bir kayıtla USER için 403, ADMIN için 204 ve yeni token'da rol iptalini doğrular.
 Public API'de rol verme endpoint'i yoktur.
+
+Windows CMD / PowerShell üzerinde mevcut realm'i güncellemek ve servisleri başlatmak için alternatif:
+```
+python scripts/lab.py start
+```
+Bu CLI doğrudan `docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh` çağırır.
+`kcadm.sh`, Keycloak'un Linux container içindeki resmi CLI dosyasıdır; host üzerinde Bash çalıştırılmaz.
+İlk kurulumda `docker compose up -d --build` realm import ile yeterli olmalıdır.
+Python komutu Windows'ta `py`, Linux'ta `python3` olarak da kullanılabilir.
+CI smoke testleri Python standard library ile çalışır.
 
 ## Sipariş
 
@@ -208,7 +223,7 @@ YAML ve JSON 2 boşlukla yazılır.
 
 ## Deneyler
 
-1. `bash scripts/smoke.sh` – success, duplicate key, failed payment ve stock compensation.
+1. `python scripts/smoke.py` – success, duplicate key, failed payment ve stock compensation.
 2. `docker compose stop kafka` ardından sipariş gönder; order DB outbox tablosunda pending satırları incele. `docker compose start kafka` ile recovery.
 3. `docker compose stop product-service` ile order circuit breaker; aynı endpoint'e yeni idempotency key'lerle istek gönder. Sonra start.
 4. `docker compose stop redis` ile product cache fallback (gateway order limiter ayrı etkilenir). Yeniden başlat.

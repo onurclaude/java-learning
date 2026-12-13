@@ -9,6 +9,21 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  portable-cli:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check cross-platform CLI
+        run: |
+          python -m compileall -q scripts
+          python -m unittest discover -s scripts -p test_lab.py
+          python scripts/lab.py --help
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -19,6 +34,9 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Maven compile, unit and integration tests
         run: mvn -B verify
       - name: Ensure inventory integration test actually ran
@@ -63,14 +81,16 @@ jobs:
           PY
       - name: Validate Compose configuration
         run: docker compose config --quiet
-      - name: Build and start lab
+      - name: Build and start lab (realm import, no shell bootstrap)
         run: docker compose up -d --build
       - name: Keycloak registration, PostgreSQL and persistence
-        run: python3 scripts/keycloak_smoke.py --recreate
+        run: python scripts/keycloak_smoke.py --recreate
       - name: User service registration, login, refresh, RBAC, profile and deletion
         run: python3 scripts/user_smoke.py
       - name: Smoke tests (JWT, order, idempotency, stock compensation)
-        run: bash scripts/smoke.sh
+        run: python scripts/smoke.py
+      - name: Reconcile existing realm via portable CLI
+        run: python scripts/lab.py configure-keycloak
       - name: Check observability endpoints
         run: |
           curl -fsS --retry 15 --retry-connrefused --retry-delay 2 http://localhost:29090/-/ready

@@ -10,6 +10,8 @@ import time
 import urllib.error
 import urllib.request
 
+from lab import keycloak_admin
+
 
 BASE = os.environ.get("BASE_URL", "http://localhost:28080").rstrip("/")
 USERS = f"{BASE}/api/users"
@@ -75,20 +77,8 @@ def change_admin_role(username, grant):
     # Only the temporary test account is changed, using the local administrator.
     require(username.startswith("api-") and username[4:].isalnum(), "Invalid test username")
     command = "add-roles" if grant else "remove-roles"
-    script = """
-        config=$(mktemp -d)
-        trap 'rm -rf "$config"' EXIT
-        /opt/keycloak/bin/kcadm.sh config credentials --config "$config/kcadm.config" \\
-            --server http://localhost:8080 --realm master --user admin \\
-            --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1
-        /opt/keycloak/bin/kcadm.sh "$1" --config "$config/kcadm.config" \\
-            -r lab --uusername "$2" --rolename ADMIN
-    """
-    subprocess.run(
-        ["docker", "compose", "exec", "-T", "keycloak", "bash", "-ec", script, "role-test", command, username],
-        check=True,
-        capture_output=True,
-    )
+    with keycloak_admin() as (cli, _):
+        cli(command, "-r", "lab", "--uusername", username, "--rolename", "ADMIN")
 
 
 def check_role_access(user, token):

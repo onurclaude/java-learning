@@ -113,6 +113,7 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       KC_HOSTNAME: ${JWT_BASE_URL:-http://localhost:28180}
+      KEYCLOAK_USER_SERVICE_SECRET: ${KEYCLOAK_USER_SERVICE_SECRET:-local-user-service-secret}
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
       KC_DB_USERNAME: keycloak
@@ -125,18 +126,6 @@ services:
     depends_on:
       keycloak-db:
         condition: service_healthy
-  keycloak-user-init:
-    image: quay.io/keycloak/keycloak:26.1.4
-    entrypoint: ["/bin/bash", "/opt/keycloak/bootstrap-user-service.sh"]
-    environment:
-      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
-      KEYCLOAK_USER_SERVICE_SECRET: ${KEYCLOAK_USER_SERVICE_SECRET:-local-user-service-secret}
-    volumes:
-      - ./infra/keycloak/bootstrap-user-service.sh:/opt/keycloak/bootstrap-user-service.sh:ro
-    depends_on:
-      keycloak:
-        condition: service_started
-    restart: "no"
   jaeger:
     image: jaegertracing/all-in-one:1.68.0
     environment:
@@ -282,8 +271,8 @@ services:
     depends_on:
       user-db:
         condition: service_healthy
-      keycloak-user-init:
-        condition: service_completed_successfully
+      keycloak:
+        condition: service_started
       otel-collector:
         condition: service_started
   api-gateway:
