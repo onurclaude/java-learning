@@ -38,6 +38,12 @@ Her kod doğru formatlanmış yazılmalı; commit'ten önce IntelliJ `Ctrl+Alt+L
 - Uzun parametre listeleri, zincirleme çağrılar ve ternary ifadeleri alt satırlara bölünür.
 - SQL gibi uzun string'ler sırf satır sınırı için parçalanmaz.
 
+## Keycloak
+
+Keycloak kendi PostgreSQL container'ını (`keycloak-db`) ve `keycloak-db-data` volume'unu kullanır.
+Kullanıcı kaydı Keycloak native registration formundan yapılır; ayrı business user/password tablosu ekleme.
+Eski H2 volume'unu silme, migration otomatik değildir. Lab direct grant yalnızca smoke/curl içindir.
+
 ## Doğrulama
 
-`mvn -B verify`, ardından `docker compose up -d --build` ve `bash scripts/smoke.sh`.
+`mvn -B verify`, ardından `docker compose up -d --build` ve `bash scripts/smoke.sh` ve `python3 scripts/keycloak_smoke.py`. CI Keycloak kalıcılığını ayrıca `--recreate` ile doğrular.

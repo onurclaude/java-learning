@@ -80,6 +80,19 @@ services:
       interval: 10s
       timeout: 5s
       retries: 20
+  keycloak-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
+    volumes:
+      - keycloak-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
   keycloak:
     image: quay.io/keycloak/keycloak:26.1.4
     command: ["start-dev","--import-realm"]
@@ -87,11 +100,18 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       KC_HOSTNAME: ${JWT_BASE_URL:-http://localhost:28180}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
     ports:
       - "127.0.0.1:28180:8080"
     volumes:
       - ./infra/keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
       - keycloak-data:/opt/keycloak/data
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
   jaeger:
     image: jaegertracing/all-in-one:1.68.0
     environment:
@@ -248,6 +268,7 @@ volumes:
   payment-data:
   kafka-data:
   keycloak-data:
+  keycloak-db-data:
   prometheus-data:
   grafana-data:
 

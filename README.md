@@ -25,6 +25,48 @@ Docker'a yaklaşık 8–12 GB RAM ayırmak iyi bir başlangıçtır.
 | Prometheus | http://localhost:29090 |
 | Grafana | http://localhost:23000 (admin/admin) |
 
+## Keycloak: kullanıcı kaydı ve kimlik doğrulama
+
+Keycloak kendi PostgreSQL container'ını (`keycloak-db`, database/user: `keycloak`) kullanır.
+`keycloak-db-data` adlı kalıcı volume kullanıcıları, credential hash'lerini, realm, client ve rol bilgilerini saklar.
+Port dışarı açılmaz. Keycloak şemasını Keycloak yönetir; business servisler bu DB'ye bağlanmaz.
+
+### Yeni kullanıcı oluştur
+
+1. Tarayıcıda http://localhost:28180/realms/lab/account/ adresini aç, **Sign in** ve ardından **Register** bağlantısını seç.
+2. Kullanıcı adı, ad, soyad, e-posta ve parola bilgilerini doldur. Keycloak formu doğrudan kendi veritabanında kullanıcı oluşturur.
+3. Kaydı tamamlayınca Account Console açılır. Admin Console'da `lab -> Users` üzerinden yeni kullanıcıyı görebilirsin.
+4. Aşağıdaki sipariş örneğinde `learner` yerine yeni kullanıcının bilgileriyle token al ve Gateway'i çağır.
+
+Tarayıcı Account Console, Keycloak'un kendi Authorization Code + PKCE akışını kullanır.
+`lab-cli` direct grant yalnızca yerel curl/smoke deneyleri içindir; gerçek uygulamada Authorization Code + PKCE kullanılır.
+Self-registration açık, e-posta benzersizliği ve brute-force koruması etkin; SMTP/e-posta doğrulaması bu yerel ortamda kapalı.
+Uygulama servisleri kullanıcı parolası tutmaz. Gateway mevcut JWT imza ve issuer kontrolünü sürdürür.
+Bu laboratuvarda role/tenant bazlı API yetkilendirme ve kullanıcıya ait sipariş izolasyonu henüz uygulanmadı; internete açmayın.
+
+### Mevcut kurulumdan PostgreSQL'e geçiş
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+Eski Keycloak H2 verileri `keycloak-data` volume'unda bırakılır; otomatik olarak PostgreSQL'e taşınmaz.
+Yeni PostgreSQL ilk açılışta `realm.json` içeriğiyle başlar. Önceden oluşturulmuş H2 kullanıcılarını korumak gerekiyorsa
+Keycloak realm export/import ile ayrıca taşı; eski volume'u silme. Var olan PostgreSQL realm'lerinde startup import
+mevcut realm'i üzerine yazmaz; Admin Console > Realm settings > Login > User registration ayarını kontrol et.
+`docker compose down -v` tüm DB volume'larını siler; normal durdurmada `docker compose down` kullan.
+
+### Kayıt ve kalıcılık testi
+
+```bash
+python3 scripts/keycloak_smoke.py
+```
+
+CI ayrıca `python3 scripts/keycloak_smoke.py --recreate` çalıştırır: gerçek kayıt formunu doldurur,
+yeni kullanıcıyla JWT alır, Gateway'e erişir, PostgreSQL'de kullanıcı kaydını doğrular ve Keycloak container'ını
+yeniden oluşturarak aynı hesabın devam ettiğini test eder. `--recreate` yalnızca test ortamında kullanılmalıdır.
+
 ## Sipariş
 
 ```bash
@@ -55,7 +97,8 @@ Container içi portlar aynı kaldı.
 ## Kod formatı
 
 Her kod doğru formatlanmış yazılmalı. Commit'ten önce IntelliJ `Ctrl+Alt+L` uygulayın: 4 boşluk girinti,
-120 karakter satır sınırı, her ifade ayrı satırda.
+120 karakter satır sınırı, her ifade ayrı satırda. `.editorconfig` aynı Java/Python girinti ve satır sınırını tanımlar;
+YAML ve JSON 2 boşlukla yazılır.
 
 ## Öğrenme notları
 

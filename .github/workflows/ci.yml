@@ -35,6 +35,8 @@ jobs:
         run: docker compose config --quiet
       - name: Build and start lab
         run: docker compose up -d --build
+      - name: Keycloak registration, PostgreSQL and persistence
+        run: python3 scripts/keycloak_smoke.py --recreate
       - name: Smoke tests (JWT, order, idempotency, stock compensation)
         run: bash scripts/smoke.sh
       - name: Check observability endpoints
