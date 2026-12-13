@@ -3,17 +3,19 @@
 Java 21 / Spring Boot 3.4 / Maven / Docker Compose. Kubernetes, Istio, Eureka yok.
 Bu bir eğitim ortamıdır; gerçek ödeme, HA veya güvenli internet deployment'ı değildir.
 
-## Başlat
+## İlk kurulum (Windows CMD / PowerShell)
 
-```bash
+```text
 git clone https://github.com/onurclaude/java-learning.git
 cd java-learning
 docker compose up -d --build
 docker compose ps
 ```
 
+Keycloak hazır olduktan sonra [Swagger UI](http://localhost:28080/swagger-ui.html) üzerinden User API ile kayıt ve giriş yapılabilir. İlk kurulumda manuel Keycloak CLI, Python veya ayrı bir bootstrap işlemi gerekmez. Var olan bir PostgreSQL realm'ini güncellemek için aşağıdaki **Mevcut kurulum** bölümüne bak.
+
 Başlatma ve Keycloak yönetimi için yalnızca Docker Desktop / Compose v2 gerekir. Windows CMD ve PowerShell desteklenir; Python, WSL ve Git Bash gerekmez. Python dosyaları yalnızca isteğe bağlı test otomasyonudur.
-İlk build internetten image ve dependency indirir. Uygulamalar 28080 gateway dışında host'a açılmaz; bütün yayınlanan portlar loopback'e bağlı.
+İlk build internetten image ve dependency indirir. Business servisler host'a doğrudan açılmaz; Gateway ve yönetim/izleme arayüzlerinin yayınlanan portları loopback'e bağlıdır.
 Docker'a yaklaşık 8–12 GB RAM ayırmak iyi bir başlangıçtır.
 
 | Arayüz | URL |
@@ -44,9 +46,9 @@ Self-registration açık, e-posta benzersizliği ve brute-force koruması etkin;
 Uygulama servisleri kullanıcı parolası tutmaz. Gateway mevcut JWT imza ve issuer kontrolünü sürdürür.
 Uygulama rolleri USER ve ADMIN'dir. Tenant bazlı ve kullanıcıya ait sipariş izolasyonu henüz uygulanmadı; internete açmayın.
 
-### Mevcut kurulumdan PostgreSQL'e geçiş
+### Eski H2 kurulumundan PostgreSQL'e geçiş
 
-```bash
+```text
 git pull
 docker compose up -d --build
 ```
@@ -137,38 +139,48 @@ Gateway ve Product Service ürün güncelleme yetkisini ayrı ayrı kontrol eder
 User Service kendi profil erişimini de doğrular. Order/Payment ve internal ürün endpoint'i trusted Docker network
 varsayımıyla çalışmaya devam eder; order/payment nesne bazlı yetkilendirme henüz yoktur.
 
-### Windows CMD / PowerShell — başlatma ve rol yönetimi
+### Mevcut kurulum — güncelleme ve yönetim (Windows CMD / PowerShell)
 
 ```text
 git pull
 docker compose up -d --build --remove-orphans
 ```
 
-İlk kurulumda Keycloak realm import ile client, service account ve rolleri oluşturur.
-Mevcut realm import sırasında üzerine yazılmaz; eksik ayarlar varsa aşağıdaki resmi CLI komutlarıyla güncellenir.
-Önceden oluşturulmuş kullanıcılar ve volume'lar silinmez.
+Bu komut mevcut uygulama image'larını günceller, volume'ları korur. `realm.json` sadece realm yokken yüklenir;
+mevcut `lab` realm'inde eksik rol/client varsa aşağıdaki CLI adımları bir defa uygulanır.
+Normal restart sırasında bu işlemler tekrar yapılmaz. İlk kurulumda bu yönetim adımlarını atla.
+Önceden oluşturulmuş kullanıcıları korumak için `docker compose down -v` çalıştırma.
 
-Keycloak Admin CLI oturumu aç (parola sorulduğunda mevcut admin parolanı gir):
+#### 1. Yönetim oturumu aç
+
+Windows host'tan Docker CLI ile container içindeki resmi Keycloak Admin CLI çağrılır. Parola sorulduğunda
+mevcut master admin parolanı gir. Bütün yönetim komutlarında aynı `--config /tmp/lab-admin.config` dosyası
+kullanılır. Oturum dosyası Windows'ta değil container içindedir.
 
 ```text
 docker compose exec keycloak /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --config /tmp/lab-admin.config
 ```
 
-Bir kullanıcıya ADMIN rolü ver veya kaldır:
+#### 2. Yalnızca eski realm'de eksik roller varsa
 
-```text
-docker compose exec keycloak /opt/keycloak/bin/kcadm.sh add-roles -r lab --uusername onur-demo --rolename ADMIN --config /tmp/lab-admin.config
-docker compose exec keycloak /opt/keycloak/bin/kcadm.sh remove-roles -r lab --uusername onur-demo --rolename ADMIN --config /tmp/lab-admin.config
-```
-
-Mevcut eski realm'de rolleri kontrol et; yalnızca eksik olanı oluştur:
+Önce mevcut rolleri listele. `USER` ve `ADMIN` yoksa sadece eksik olanı oluştur:
 
 ```text
 docker compose exec keycloak /opt/keycloak/bin/kcadm.sh get roles -r lab --config /tmp/lab-admin.config
+```
+
+```text
 docker compose exec keycloak /opt/keycloak/bin/kcadm.sh create roles -r lab -s name=USER --config /tmp/lab-admin.config
 docker compose exec keycloak /opt/keycloak/bin/kcadm.sh create roles -r lab -s name=ADMIN --config /tmp/lab-admin.config
+```
+
+USER rolünü default role'e ekle (henüz ekli değilse):
+
+```text
 docker compose exec keycloak /opt/keycloak/bin/kcadm.sh add-roles -r lab --rname default-roles-lab --rolename USER --config /tmp/lab-admin.config
 ```
+
+#### 3. Yalnızca eski realm'de eksik service account varsa
 
 Service account client'ını kontrol etmek için:
 
@@ -186,8 +198,27 @@ docker compose exec keycloak /opt/keycloak/bin/kcadm.sh add-roles -r lab --uuser
 
 Client mevcutsa yeniden oluşturma. Gerekiyorsa Admin Console üzerinden service account ayarını ve secret'ı
 kontrol et, ardından yukarıdaki manage-users rolünü ata. Master realm admin ile uygulama ADMIN rolü farklıdır.
+
+#### 4. ADMIN rolü yönetimi (isteğe bağlı)
+
+Kullanıcıya ADMIN vermek için (onur-demo yerine mevcut kullanıcı adını yaz):
+
+```text
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh add-roles -r lab --uusername onur-demo --rolename ADMIN --config /tmp/lab-admin.config
+```
+
+ADMIN kaldırmak için:
+
+```text
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh remove-roles -r lab --uusername onur-demo --rolename ADMIN --config /tmp/lab-admin.config
+```
+
 Rol değişikliğinden sonra yeniden login/refresh ile yeni JWT al. Eski JWT süresi dolana kadar önceki rollerini
-içerebilir. Yönetim tamamlanınca yerel CLI oturum dosyasını temizle:
+içerebilir.
+
+#### 5. Yönetim oturumunu kapat
+
+Yönetim tamamlanınca container içindeki CLI oturum dosyasını temizle:
 
 ```text
 docker compose exec keycloak rm -f /tmp/lab-admin.config
@@ -210,7 +241,7 @@ $order = Invoke-RestMethod -Method Post -Uri http://localhost:28080/api/orders -
 Invoke-RestMethod -Uri "http://localhost:28080/api/orders/$($order.orderId)" -Headers $headers
 ```
 
-Swagger UI üzerinden de aynı API'ler çağrılabilir. 
+Swagger UI üzerinden de aynı API'ler çağrılabilir.
 
 Akış: Gateway -> Order -> Product (Feign, sadece katalog/price) -> Order DB + Outbox -> Kafka -> Product reserve -> Payment -> Order confirmation.
 Ödeme reddinde Product reservation release -> Order CANCELLED. Kafka key orderId; her servis ayrı consumer group. Payment gerçek ödeme yapmaz.
@@ -246,7 +277,7 @@ YAML ve JSON 2 boşlukla yazılır.
 
 ## Deneyler
 
-1. `python scripts/smoke.py` – success, duplicate key, failed payment ve stock compensation.
+1. İsteğe bağlı otomatik test (başlatma için gerekmez): `python scripts/smoke.py` – success, duplicate key, failed payment ve stock compensation.
 2. `docker compose stop kafka` ardından sipariş gönder; order DB outbox tablosunda pending satırları incele. `docker compose start kafka` ile recovery.
 3. `docker compose stop product-service` ile order circuit breaker; aynı endpoint'e yeni idempotency key'lerle istek gönder. Sonra start.
 4. `docker compose stop redis` ile product cache fallback (gateway order limiter ayrı etkilenir). Yeniden başlat.

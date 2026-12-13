@@ -48,9 +48,19 @@ User Service kendi PostgreSQL'ini kullanır; kayıt Keycloak Admin REST API üze
 User DB'de parola tutulmaz; profil işlemleri JWT sub ile yetkilendirilir.
 Register profil + Keycloak token'larını, login/refresh yalnız token'ları döndürür.
 Keycloak realm USER default, ADMIN yalnız yönetici ataması. JWT realm_access.roles -> ROLE_*; ürün PUT ADMIN.
-Gateway, User ve Product Service rol kontrolü yapar. Mevcut realm için doğrudan `docker compose exec keycloak /opt/keycloak/bin/kcadm.sh` komutlarını kullan; README'deki mevcut realm yönergelerine bak.
-Windows CMD/PowerShell uyumu zorunlu: başlatma ve yönetim için yalnızca resmi Docker/Keycloak CLI kullan. Python/PowerShell/Bash sarmalayıcı veya özel başlatma scripti oluşturma. Python yalnızca isteğe bağlı CI testlerinde kullanılabilir.
-Keycloak native CLI yalnız Docker Linux container içinde çağrılır.
+Gateway, User ve Product Service rol kontrolü yapar.
+
+## Windows ve CLI kuralları (zorunlu)
+
+- Normal başlatma yalnızca `docker compose up -d --build` ile yapılır. İlk realm tanımları `realm.json` içindedir.
+- Windows CMD ve PowerShell'de çalışabilen doğrudan resmi Docker/Keycloak CLI komutlarını kullan.
+- Başlatma, kurulum veya yönetim için özel Python, Bash veya PowerShell scripti/sarmalayıcı oluşturma.
+- Python yalnızca test otomasyonunda kullanılabilir; normal kullanıcıdan Python çalıştırmasını isteme.
+- Keycloak Admin CLI yalnızca Docker container içinde `docker compose exec keycloak /opt/keycloak/bin/kcadm.sh` ile çağrılır.
+- README'deki yönetim komutlarının tamamında aynı `--config /tmp/lab-admin.config` oturum dosyasını kullan.
+- İlk kurulum ile mevcut realm güncellemesini ayrı anlat; realm import mevcut realm'i değiştirmez. Kullanıcı verisini silme.
+- Kod/konfigürasyon değişiklikleriyle beraber README ve CLAUDE.md dosyalarını güncelle; sohbet mesajı tek başına yeterli değildir.
+- Tamamlandı demeden önce CI sonucunu kontrol et, başarısız veya bekleyen testleri açıkça belirt.
 
 ## Doğrulama (CI/test, normal başlatma için gerekli değil)
 
