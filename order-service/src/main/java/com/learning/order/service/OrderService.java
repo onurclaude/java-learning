@@ -29,39 +29,51 @@ public class OrderService {
         this.tx = new org.springframework.transaction.support.TransactionTemplate(manager);
     }
 
-    public UUID create(String key, long productId, int quantity, boolean decline, String correlation) {
-        var existing = orders.byKey(key);
-        if (existing.isPresent()) return check(existing.get(), productId, quantity, decline);
+    public UUID create(
+            UUID userId, String key, long productId, int quantity, boolean decline, String correlation, String token
+    ) {
+        var existing = orders.byKey(userId, key);
+        if (existing.isPresent()) {
+            return check(existing.get(), productId, quantity, decline);
+        }
         // Remote HTTP call outside DB transaction.
-        long amount = Math.multiplyExact(catalog.get(productId).priceCents(), quantity);
+        long amount = Math.multiplyExact(catalog.get(productId, token).priceCents(), quantity);
         return tx.execute(status -> {
             var o = new Order(UUID.randomUUID(), productId, quantity, amount, decline, OrderStatus.PENDING,
-                    correlation);
-            if (!orders.insert(o, key)) return check(orders.byKey(key).orElseThrow(), productId, quantity, decline);
+                    correlation, userId);
+            if (!orders.insert(o, key)) {
+                return check(orders.byKey(userId, key).orElseThrow(), productId, quantity, decline);
+            }
             outbox.enqueue(
                     new OrderEvent(UUID.randomUUID(), o.id(), productId, quantity, amount, decline, "ORDER_CREATED",
-                            correlation));
+                            correlation, userId));
             return o.id();
         });
     }
 
     private UUID check(Order o, long productId, int quantity, boolean decline) {
-        if (o.productId() != productId || o.quantity() != quantity || o.simulateDecline() != decline)
+        if (o.productId() != productId || o.quantity() != quantity || o.simulateDecline() != decline) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Idempotency-Key already used with different payload");
+        }
         return o.id();
     }
 
     @Transactional
     public void onEvent(OrderEvent event) {
         orders.lock(event.orderId()).ifPresent(o -> {
+            if (!Objects.equals(o.userId(), event.userId())) {
+                throw new IllegalArgumentException("Event owner does not match order owner");
+            }
             var next = nextStatus(o.status(), event.type());
-            if (next != o.status()) orders.transition(o.id(), next);
+            if (next != o.status()) {
+                orders.transition(o.id(), next);
+            }
         });
     }
 
-    public Map<String, Object> get(UUID id) {
-        return orders.view(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
+    public Map<String, Object> get(UUID id, UUID userId) {
+        return orders.view(id, userId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
     }
 
     static OrderStatus nextStatus(OrderStatus current, String event) {

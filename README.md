@@ -108,7 +108,7 @@ Tarayıcı Account Console, Keycloak'un kendi Authorization Code + PKCE akışı
 `lab-cli` direct grant yalnızca yerel curl/smoke deneyleri içindir; gerçek uygulamada Authorization Code + PKCE kullanılır.
 Self-registration açık, e-posta benzersizliği ve brute-force koruması etkin; SMTP/e-posta doğrulaması bu yerel ortamda kapalı.
 Uygulama servisleri kullanıcı parolası tutmaz. Gateway mevcut JWT imza ve issuer kontrolünü sürdürür.
-Uygulama rolleri USER ve ADMIN'dir. Tenant bazlı ve kullanıcıya ait sipariş izolasyonu henüz uygulanmadı; internete açmayın.
+Uygulama rolleri USER ve ADMIN'dir. Sipariş ve ödeme erişimi JWT sub ile kullanıcı bazında sınırlandırılır; tenant izolasyonu ayrı bir konudur. İnternete açmayın.
 
 ### Eski H2 kurulumundan PostgreSQL'e geçiş
 
@@ -176,7 +176,7 @@ Kayıt sırasında yerel insert başarısız ve commit olmadığı doğrulanırs
 Belirsiz timeout veya başarısız telafi durumları loglanır; otomatik reconciliation henüz yok.
 Hesap silmede önce Keycloak sonra profil silinir; iki DB arasında atomik transaction yoktur.
 Silinmiş hesabın daha önce alınmış JWT'si diğer servislerde süresi dolana kadar geçerli olabilir.
-Auth rate limit, e-posta doğrulama, API audience ve tenant yetkilendirmesi production için ayrıca gereklidir.
+Gateway register/login/refresh için IP bazlı Redis rate limit (5/s, burst 20) uygular; Keycloak brute-force koruması da açıktır. Redis limiter'ın hata anındaki davranışı ve proxy/IP güveni production için ayrıca ele alınmalıdır. E-posta doğrulama, API audience ve tenant yetkilendirmesi production için ayrıca gereklidir.
 
 İsteğe bağlı CI testi `python scripts/user_smoke.py`: kayıt token'ı, duplicate/invalid kayıt, anonim erişim reddi, login, refresh, profil,
 DB'de parola olmaması ve hesap silme senaryolarını test eder.
@@ -198,9 +198,9 @@ servis hesabı token'ları uygulama rolü vermez (`azp`: lab-cli veya account-co
 | PUT /api/products/{id} | ADMIN |
 | Kendi profil işlemleri | USER / ADMIN |
 
-Gateway ve Product Service ürün güncelleme yetkisini ayrı ayrı kontrol eder.
-User Service kendi profil erişimini de doğrular. Order/Payment ve internal ürün endpoint'i trusted Docker network
-varsayımıyla çalışmaya devam eder; order/payment nesne bazlı yetkilendirme henüz yoktur.
+Gateway ve tüm business servisler JWT imzasını, issuer ve uygulama rolünü doğrular.
+Order/Payment servisleri kullanıcı kimliğini JWT sub alanından alır; yalnızca sahip olunan kayıtlar okunabilir.
+ADMIN rolü de müşteri sipariş/ödeme sahipliği kontrolünü atlamaz. Order Service Product Service'e doğrulanmış kullanıcı token'ını iletir; Product Service fiyatı doğrudan PostgreSQL'den okur. Kafka ve DB erişimleri local trusted network varsayımıyla kalır.
 
 ### Mevcut kurulum — güncelleme ve yönetim (Windows CMD / PowerShell)
 
@@ -292,6 +292,8 @@ Public API'de rol verme endpoint'i yoktur. CI geçici hesap ile USER/ADMIN eriş
 
 ## Sipariş
 
+V2 Flyway migration'ları mevcut kayıtları korur. Önceki sürümde sahibi kaydedilmemiş sipariş/ödemelerin `user_id` alanı NULL kalır; bu kayıtlar müşteri API'sinden 404 döner. Sahiplik tahmin edilmez. Yeni siparişlerde JWT sub, DB ve Kafka event'lerinde taşınır. Idempotency `(user_id, request_key)` bazlıdır. Geçiş sırasında çalışan eski servisleri durdurup birlikte güncelle; mixed-version rolling upgrade desteklenmez.
+
 Windows PowerShell örneği (Python veya Bash gerekmez):
 
 ```powershell
@@ -328,7 +330,7 @@ YAML ve JSON 2 boşlukla yazılır.
 
 ## Öğrenme notları
 
-- Her servis kendi PostgreSQL'ini kullanır; Flyway migration, HikariCP. SQL atomic stock update, unique key ile idempotency, row lock ile state transition. Para integer minor unit. DB transaction sırasında HTTP çağrısı yapılmaz.
+- Her servis kendi PostgreSQL'ini kullanır; Flyway migration, HikariCP. SQL atomic stock update, kullanıcı bazlı unique key ile idempotency, row lock ile state transition. Para integer minor unit. DB transaction sırasında HTTP çağrısı yapılmaz.
 - Klasik Layered Architecture: controller -> service -> repository. İş kuralları, transaction ve Saga state transition service katmanında; model/DTO sadece veri taşır. Feign client, Redis cache, Kafka consumer/producer ve config ayrı paketlerde; Hexagonal port/adapter ve Rich Domain Model yok. Repository'ler doğrudan JdbcTemplate kullanan Spring bileşenleridir. Outbox SQL repository'de, yayınlama messaging katmanındadır.
 - Transactional outbox tüm servislerde yerel business transaction ile yazılır; polling relay Kafka ack'ten sonra published_at günceller. Crash aralığında duplicate mümkündür; business idempotency gerekir. Debezium CDC henüz kullanılmıyor.
 - CQRS-lite: orders write model, order_view read projection, aynı DB/transaction. Ayrı read DB veya async projection yok.
@@ -336,7 +338,7 @@ YAML ve JSON 2 boşlukla yazılır.
 - TraceID/SpanID OpenTelemetry Java agent ile W3C traceparent; outbox trace context DB'ye yazılır, relay span parent'ını geri yükler. CorrelationID Gateway'de başlar veya geçerli client değeri korunur; Kafka event payload'da taşınır. TraceID ve correlation ID farklı amaç taşır.
 - Resilience4j circuit breaker, Feign connect/read timeout, gateway Redis rate limiter (order route), Kafka retry + DLT. Redis gateway limiter için ayrı failure policy yok. Otomatik DLT replay, saga timeout/reconciliation ve real payment recovery henüz yok.
 - Observability: agent -> OTel Collector -> Jaeger/Loki; Micrometer -> Prometheus -> Grafana. Sampling local %100; production ayarı değil.
-- Security: JWT signature/issuer gateway'de; lab realm password grant yalnızca yerel demo; internal servisler trusted network varsayımıyla çalışır. USER/ADMIN RBAC Gateway, User ve Product servislerinde uygulanır. Tenant authorization, audience validation, mTLS, gerçek secret yönetimi eklenmedi.
+- Security: JWT signature/issuer ve USER/ADMIN RBAC Gateway ve tüm business servislerde; lab realm password grant yalnızca yerel demo. Order/Payment ownership JWT sub ile doğrulanır; internal fiyat endpoint'i de JWT gerektirir. Kafka/DB trusted network varsayımıyla çalışır. Tenant authorization, audience validation, mTLS, gerçek secret yönetimi eklenmedi.
 
 ## Deneyler
 

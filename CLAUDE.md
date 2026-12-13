@@ -48,7 +48,7 @@ User Service kendi PostgreSQL'ini kullanır; kayıt Keycloak Admin REST API üze
 User DB'de parola tutulmaz; profil işlemleri JWT sub ile yetkilendirilir.
 Register profil + Keycloak token'larını, login/refresh yalnız token'ları döndürür.
 Keycloak realm USER default, ADMIN yalnız yönetici ataması. JWT realm_access.roles -> ROLE_*; ürün PUT ADMIN.
-Gateway, User ve Product Service rol kontrolü yapar.
+Gateway ve tüm business servisler JWT ve rol kontrolü yapar. Order/Payment ownership JWT sub üzerinden DB sorgusunda uygulanır. Idempotency kullanıcı bazlıdır; Kafka event'inde userId taşınır. Eski owner'sız kayıtları tahminle bir kullanıcıya atama. Sipariş fiyatı cache değil Product DB'den alınır.
 
 ## Windows ve CLI kuralları (zorunlu)
 

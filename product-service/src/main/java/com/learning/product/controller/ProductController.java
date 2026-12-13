@@ -17,9 +17,14 @@ public class ProductController {
         this.service = service;
     }
 
-    @GetMapping({"/api/products/{id}", "/internal/products/{id}"})
+    @GetMapping("/api/products/{id}")
     public ProductResponse catalog(@PathVariable long id) {
         return service.catalog(id);
+    }
+
+    @GetMapping("/internal/products/{id}")
+    public ProductResponse authoritativeCatalog(@PathVariable long id) {
+        return service.authoritativeCatalog(id);
     }
 
     @GetMapping("/api/products/{id}/stock")

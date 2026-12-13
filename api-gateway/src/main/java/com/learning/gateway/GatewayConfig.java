@@ -49,6 +49,13 @@ public class GatewayConfig {
     }
 
     @Bean
+    KeyResolver authIpKeyResolver() {
+        // Do not trust an arbitrary client-supplied X-Forwarded-For header.
+        return exchange -> Mono.justOrEmpty(exchange.getRequest().getRemoteAddress())
+                .map(address -> address.getAddress().getHostAddress());
+    }
+
+    @Bean
     GlobalFilter correlationFilter() {
         return new CorrelationFilter();
     }

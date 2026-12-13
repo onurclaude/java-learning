@@ -41,6 +41,19 @@ spring:
             - Path=/v3/api-docs/payments
           filters:
             - SetPath=/v3/api-docs
+        - id: user-auth
+          uri: ${USER_URL:http://localhost:8084}
+          predicates:
+            - Path=/api/users/register,/api/users/login,/api/users/refresh
+            - Method=POST
+          metadata:
+            response-timeout: 30000
+          filters:
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 5
+                redis-rate-limiter.burstCapacity: 20
+                key-resolver: "#{@authIpKeyResolver}"
         - id: user
           uri: ${USER_URL:http://localhost:8084}
           predicates:

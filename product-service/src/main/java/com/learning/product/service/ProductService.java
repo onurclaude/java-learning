@@ -38,6 +38,10 @@ public class ProductService {
         }
     }
 
+    public ProductResponse authoritativeCatalog(long id) {
+        return inventory.catalog(id).orElseThrow(this::missing);
+    }
+
     public int stock(long id) {
         return inventory.stock(id).orElseThrow(() -> missing());
     }
@@ -73,6 +77,6 @@ public class ProductService {
 
     private OrderEvent nextEvent(OrderEvent event, String type) {
         return new OrderEvent(java.util.UUID.randomUUID(), event.orderId(), event.productId(), event.quantity(),
-                event.amountCents(), event.simulateDecline(), type, event.correlationId());
+                event.amountCents(), event.simulateDecline(), type, event.correlationId(), event.userId());
     }
 }

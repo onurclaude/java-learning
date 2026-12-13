@@ -17,9 +17,9 @@ public class ProductClientService {
         this.breakers = breakers;
     }
 
-    public ProductResponse get(long id) {
+    public ProductResponse get(long id, String token) {
         try {
-            return breakers.circuitBreaker("product").executeSupplier(() -> client.get(id));
+            return breakers.circuitBreaker("product").executeSupplier(() -> client.get(id, "Bearer " + token));
         } catch (FeignException.NotFound ex) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found");
         } catch (RuntimeException ex) {

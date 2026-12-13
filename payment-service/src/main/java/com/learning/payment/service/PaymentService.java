@@ -23,19 +23,22 @@ public class PaymentService {
 
     @Transactional
     public void onEvent(OrderEvent e) {
-        if (!e.type().equals("STOCK_RESERVED")) return;
+        if (!e.type().equals("STOCK_RESERVED")) {
+            return;
+        }
         boolean declined = e.simulateDecline();
-        if (payments.insert(e.orderId(), e.amountCents(), declined ? "DECLINED" : "APPROVED"))
+        if (payments.insert(e.orderId(), e.amountCents(), declined ? "DECLINED" : "APPROVED", e.userId())) {
             outbox.enqueue(nextEvent(e, declined ? "PAYMENT_DECLINED" : "PAYMENT_APPROVED"));
+        }
     }
 
-    public Map<String, Object> get(UUID id) {
-        return payments.find(id)
+    public Map<String, Object> get(UUID id, UUID userId) {
+        return payments.find(id, userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment not found"));
     }
 
     private OrderEvent nextEvent(OrderEvent event, String type) {
         return new OrderEvent(java.util.UUID.randomUUID(), event.orderId(), event.productId(), event.quantity(),
-                event.amountCents(), event.simulateDecline(), type, event.correlationId());
+                event.amountCents(), event.simulateDecline(), type, event.correlationId(), event.userId());
     }
 }

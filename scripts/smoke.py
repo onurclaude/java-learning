@@ -12,7 +12,7 @@ import uuid
 BASE = os.environ.get("BASE_URL", "http://localhost:28080").rstrip("/")
 
 
-def call(path, method="GET", body=None, token=None, key=None):
+def call(path, method="GET", body=None, token=None, key=None, expected=200):
     headers = {"Accept": "application/json"}
     data = None
     if body is not None:
@@ -23,8 +23,16 @@ def call(path, method="GET", body=None, token=None, key=None):
     if key:
         headers["Idempotency-Key"] = key
     request = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(request, timeout=35) as response:
-        return json.load(response)
+    try:
+        with urllib.request.urlopen(request, timeout=35) as response:
+            if response.status != expected:
+                raise RuntimeError(f"{method} {path}: expected {expected}, got {response.status}")
+            payload = response.read()
+            return json.loads(payload) if payload else None
+    except urllib.error.HTTPError as error:
+        if error.code != expected:
+            raise RuntimeError(f"{method} {path}: expected {expected}, got {error.code}") from None
+        return None
 
 
 def wait_for_token():
@@ -43,7 +51,7 @@ def order(token, key, decline):
         "productId": 2,
         "quantity": 1,
         "simulateDecline": decline,
-    }, token=token, key=key)["orderId"]
+    }, token=token, key=key, expected=202)["orderId"]
 
 
 def wait_status(token, order_id, expected):
@@ -70,7 +78,32 @@ def main():
     after = call("/api/products/2/stock", token=token)["stock"]
     if before != after:
         raise RuntimeError("Stock compensation failed")
-    print("Smoke OK: success, idempotency, compensation")
+    username = f"owner-{uuid.uuid4().hex[:20]}"
+    registered = call("/api/users/register", "POST", {
+        "username": username,
+        "email": f"{username}@example.invalid",
+        "firstName": "Ownership",
+        "lastName": "Smoke",
+        "password": "OwnershipTest123!",
+    }, expected=201)
+    other = registered["access_token"]
+    try:
+        call(f"/api/orders/{order_id}", token=other, expected=404)
+        call(f"/api/payments/{order_id}", token=other, expected=404)
+        call(f"/api/payments/{order_id}", token=token)
+        call(f"/api/orders/{order_id}", expected=401)
+        another = order(other, key, False)
+        if another == order_id:
+            raise RuntimeError("Idempotency key leaked across owners")
+        wait_status(other, another, "CONFIRMED")
+        call(f"/api/orders/{another}", token=token, expected=404)
+        call(f"/api/payments/{another}", token=token, expected=404)
+        call("/api/orders", "POST", {
+            "productId": 2, "quantity": 2, "simulateDecline": False,
+        }, token=other, key=key, expected=409)
+    finally:
+        call("/api/users/me", "DELETE", token=other, expected=204)
+    print("Smoke OK: success, idempotency, compensation and cross-user ownership")
 
 
 if __name__ == "__main__":
