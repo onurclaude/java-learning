@@ -20,7 +20,6 @@ public interface BookRepository extends JpaRepository<Book, Long> {
     @Query("""
             select distinct b from Book b
             join fetch b.publisher
-            left join fetch b.authors
             where b.id in :ids
             """)
     List<Book> findWithDetails(@Param("ids") Collection<Long> ids);
