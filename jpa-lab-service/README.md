@@ -21,7 +21,8 @@ docker compose -f jpa-lab-service/compose.yaml logs -f jpa-lab-service
 - DB CLI: `docker compose -f jpa-lab-service/compose.yaml exec jpa-lab-db psql -U lab -d jpalab`
 
 Durdurma: `docker compose -f jpa-lab-service/compose.yaml stop`.
-Normal güncellemede aynı up komutu yeterli; volume silme. DB portu host'a açılmaz.
+Normal güncellemede aynı up komutu yeterli; volume silme. DB yalnızca loopback'te 25432 portundan
+açılır (`JPA_DB_PORT` ile değiştirilebilir).
 Keycloak CLI komutlarına veya diğer Compose projesine ihtiyaç yoktur.
 
 ## Şema

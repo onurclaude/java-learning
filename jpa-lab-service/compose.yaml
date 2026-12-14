@@ -6,6 +6,8 @@ services:
       POSTGRES_DB: jpalab
       POSTGRES_USER: lab
       POSTGRES_PASSWORD: ${JPA_DB_PASSWORD:-lab}
+    ports:
+      - "127.0.0.1:${JPA_DB_PORT:-25432}:5432"
     volumes:
       - jpa-lab-data:/var/lib/postgresql/data
     healthcheck:
