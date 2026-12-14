@@ -3,6 +3,7 @@ package com.learning.user.service;
 import com.learning.user.client.KeycloakClient;
 import com.learning.user.dto.RegisterRequest;
 import com.learning.user.repository.UserRepository;
+import com.learning.user.repository.UserRepository.DeletionClaim;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,6 +26,7 @@ class UserServiceTest {
     private KeycloakClient keycloak;
     private UserService service;
     private final UUID id = UUID.randomUUID();
+    private final DeletionClaim claim = new DeletionClaim(id, UUID.randomUUID());
     private final RegisterRequest request = new RegisterRequest(
             "learner2", "learner2@example.invalid", "Lab", "User", "LocalPassword123!"
     );
@@ -34,6 +36,8 @@ class UserServiceTest {
         users = mock(UserRepository.class);
         keycloak = mock(KeycloakClient.class);
         service = new UserService(users, keycloak);
+        when(users.claimDeletion(id)).thenReturn(Optional.of(claim));
+        when(users.completeDeletion(claim)).thenReturn(true);
     }
 
     @Test
@@ -77,9 +81,9 @@ class UserServiceTest {
                 .when(keycloak).delete(id);
         var error = assertThrows(ResponseStatusException.class, () -> service.delete(id));
         assertEquals(503, error.getStatusCode().value());
-        verify(users).queueDeletion(id);
-        verify(users).retryDeletion(id);
-        verify(users, never()).completeDeletion(id);
+        verify(users).claimDeletion(id);
+        verify(users).retryDeletion(claim);
+        verify(users, never()).completeDeletion(claim);
     }
 
     @Test
@@ -87,8 +91,8 @@ class UserServiceTest {
         service.delete(id);
 
         var order = org.mockito.Mockito.inOrder(keycloak, users);
-        order.verify(users).queueDeletion(id);
+        order.verify(users).claimDeletion(id);
         order.verify(keycloak).delete(id);
-        order.verify(users).completeDeletion(id);
+        order.verify(users).completeDeletion(claim);
     }
 }

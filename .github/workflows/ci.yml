@@ -46,6 +46,16 @@ jobs:
                   root = ET.parse(file).getroot()
                   assert int(root.attrib['tests']) > 0 and int(root.attrib['skipped']) == 0
           PY
+      - name: Ensure account deletion concurrency integration test ran
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          files = glob.glob('user-service/target/surefire-reports/TEST-*UserDeletionConcurrencyTest.xml')
+          assert files, 'Deletion concurrency test report missing'
+          for file in files:
+              root = ET.parse(file).getroot()
+              assert int(root.attrib['tests']) >= 2 and int(root.attrib['skipped']) == 0
+          PY
       - name: Ensure user service unit tests ran
         run: |
           python3 - <<'PY'

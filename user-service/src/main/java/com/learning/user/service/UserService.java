@@ -5,6 +5,7 @@ import com.learning.user.dto.RegisterRequest;
 import com.learning.user.dto.UserResponse;
 import com.learning.user.model.User;
 import com.learning.user.repository.UserRepository;
+import com.learning.user.repository.UserRepository.DeletionClaim;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,8 +47,7 @@ public class UserService {
                 throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Registration outcome uncertain");
             }
             try {
-                users.queueDeletion(id);
-                completeDeletion(id);
+                delete(id);
             } catch (RuntimeException compensationFailure) {
                 log.error("Registration compensation pending for userId={}; check deletion journal", id);
             }
@@ -80,11 +80,18 @@ public class UserService {
     }
 
     public void delete(UUID id) {
-        users.queueDeletion(id);
+        var claimed = users.claimDeletion(id);
+        if (claimed.isEmpty()) {
+            if (users.deletionCompleted(id)) {
+                return;
+            }
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Account deletion pending");
+        }
+
         try {
-            completeDeletion(id);
+            completeDeletion(claimed.get());
         } catch (RuntimeException ex) {
-            users.retryDeletion(id);
+            users.retryDeletion(claimed.get());
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Account deletion pending");
         }
     }
@@ -95,19 +102,26 @@ public class UserService {
         }
     }
 
-    private void completeDeletion(UUID id) {
-        keycloak.delete(id);
-        users.completeDeletion(id);
+    private void completeDeletion(DeletionClaim claim) {
+        keycloak.delete(claim.id());
+        if (!users.completeDeletion(claim)) {
+            throw new IllegalStateException("Deletion claim no longer owned");
+        }
     }
 
     @Scheduled(fixedDelay = 5000)
     public void retryDeletions() {
-        for (UUID id : users.pendingDeletions()) {
+        for (int i = 0; i < 20; i++) {
+            var claimed = users.claimPendingDeletion();
+            if (claimed.isEmpty()) {
+                break;
+            }
+            DeletionClaim claim = claimed.get();
             try {
-                completeDeletion(id);
+                completeDeletion(claim);
             } catch (RuntimeException ex) {
-                users.retryDeletion(id);
-                log.warn("Account deletion retry pending for userId={}", id);
+                users.retryDeletion(claim);
+                log.warn("Account deletion retry pending for userId={}", claim.id());
             }
         }
         users.removeDeletedProfiles();

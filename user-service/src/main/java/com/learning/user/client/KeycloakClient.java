@@ -7,6 +7,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
@@ -20,6 +22,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Component
 public class KeycloakClient {
+
+    private static final Logger log = LoggerFactory.getLogger(KeycloakClient.class);
 
     private final RestClient http;
     private final String realm;
@@ -116,9 +120,11 @@ public class KeycloakClient {
                     .toBodilessEntity();
         } catch (RestClientResponseException ex) {
             if (ex.getStatusCode().value() != 404) {
+                log.warn("Keycloak deletion failed for userId={}, status={}", id, ex.getStatusCode().value());
                 throw unavailable();
             }
         } catch (RestClientException ex) {
+            log.warn("Keycloak deletion transport failure for userId={}, type={}", id, ex.getClass().getSimpleName());
             throw unavailable();
         }
     }

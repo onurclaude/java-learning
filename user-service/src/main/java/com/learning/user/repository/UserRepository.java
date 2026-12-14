@@ -1,7 +1,6 @@
 package com.learning.user.repository;
 
 import com.learning.user.model.User;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -47,30 +46,64 @@ public class UserRepository {
                 "select exists(select 1 from user_deletions where id=?)", Boolean.class, id));
     }
 
-    public void queueDeletion(UUID id) {
-        db.update("insert into user_deletions(id) values(?) on conflict(id) do nothing", id);
+    public record DeletionClaim(UUID id, UUID claimId) {
     }
 
-    public List<UUID> pendingDeletions() {
+    public Optional<DeletionClaim> claimDeletion(UUID id) {
+        UUID token = UUID.randomUUID();
+        // Create the tombstone and own the first attempt in the same committed statement.
         return db.query("""
-                select id from user_deletions where completed_at is null and next_attempt_at<=now()
-                order by next_attempt_at limit 20
-                """, (rs, n) -> rs.getObject(1, UUID.class));
+                insert into user_deletions(id,claim_id,lease_until)
+                values(?,?,now()+interval '60 seconds')
+                on conflict(id) do update
+                    set claim_id=excluded.claim_id,lease_until=excluded.lease_until
+                where user_deletions.completed_at is null
+                    and (user_deletions.lease_until is null or user_deletions.lease_until<=now())
+                returning id,claim_id
+                """, (rs, n) -> new DeletionClaim(rs.getObject(1, UUID.class),
+                rs.getObject(2, UUID.class)), id, token).stream().findFirst();
     }
 
-    public void retryDeletion(UUID id) {
+    public Optional<DeletionClaim> claimPendingDeletion() {
+        UUID token = UUID.randomUUID();
+        return db.query("""
+                with candidate as (
+                    select id from user_deletions
+                    where completed_at is null and next_attempt_at<=now()
+                      and (lease_until is null or lease_until<=now())
+                    order by next_attempt_at,id limit 1 for update skip locked
+                )
+                update user_deletions d set claim_id=?,lease_until=now()+interval '60 seconds'
+                from candidate where d.id=candidate.id returning d.id,d.claim_id
+                """, (rs, n) -> new DeletionClaim(rs.getObject(1, UUID.class),
+                rs.getObject(2, UUID.class)), token).stream().findFirst();
+    }
+
+    public boolean deletionCompleted(UUID id) {
+        return Boolean.TRUE.equals(db.queryForObject("""
+                select exists(select 1 from user_deletions where id=? and completed_at is not null)
+                """, Boolean.class, id));
+    }
+
+    public void retryDeletion(DeletionClaim claim) {
         db.update("""
-                update user_deletions set attempts=attempts+1,
+                update user_deletions set attempts=attempts+1,claim_id=null,lease_until=null,
                     next_attempt_at=now()+least(attempts+1,60)*interval '1 second'
-                where id=? and completed_at is null
-                """, id);
+                where id=? and claim_id=? and completed_at is null
+                """, claim.id(), claim.claimId());
     }
 
-    public void completeDeletion(UUID id) {
-        db.update("""
-                with removed as (delete from users where id=? returning id)
-                update user_deletions set completed_at=now() where id=?
-                """, id, id);
+    public boolean completeDeletion(DeletionClaim claim) {
+        // Only the current claimant may finish; profile removal and completion are atomic.
+        return Boolean.TRUE.equals(db.queryForObject("""
+                with completed as (
+                    update user_deletions set completed_at=now(),claim_id=null,lease_until=null
+                    where id=? and claim_id=? and completed_at is null returning id
+                ), removed as (
+                    delete from users u using completed c where u.id=c.id returning u.id
+                )
+                select exists(select 1 from completed)
+                """, Boolean.class, claim.id(), claim.claimId()));
     }
 
     public void removeDeletedProfiles() {
