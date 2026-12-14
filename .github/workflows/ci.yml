@@ -24,6 +24,18 @@ jobs:
           python-version: '3.12'
       - name: Maven compile, unit and integration tests
         run: mvn -B verify
+      - name: Ensure standalone JPA lab integration tests ran
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          files = glob.glob('jpa-lab-service/target/surefire-reports/TEST-*LibraryIntegrationTest.xml')
+          assert files, 'JPA lab integration test report missing'
+          for file in files:
+              root = ET.parse(file).getroot()
+              assert int(root.attrib['tests']) >= 6 and int(root.attrib['skipped']) == 0
+          PY
+      - name: Validate standalone JPA lab Compose configuration
+        run: docker compose -f jpa-lab-service/compose.yaml config --quiet
       - name: Ensure inventory integration test actually ran
         run: |
           python3 - <<'PY'

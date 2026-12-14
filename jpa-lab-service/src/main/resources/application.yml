@@ -1,0 +1,29 @@
+spring:
+  application:
+    name: jpa-lab-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/jpalab}
+    username: lab
+    password: ${DB_PASSWORD:lab}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        generate_statistics: ${JPA_STATISTICS:true}
+        query:
+          fail_on_pagination_over_collection_fetch: true
+  mvc:
+    problemdetails:
+      enabled: true
+logging:
+  level:
+    org.hibernate.SQL: ${JPA_SQL_LOG:DEBUG}
+    org.hibernate.orm.jdbc.bind: ${JPA_BIND_LOG:OFF}
+    org.hibernate.engine.internal.StatisticalLoggingSessionEventListener: OFF
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus

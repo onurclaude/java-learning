@@ -78,3 +78,15 @@ Gateway ve tüm business servisler JWT ve rol kontrolü yapar. Order/Payment own
 ## Doğrulama (CI/test, normal başlatma için gerekli değil)
 
 `mvn -B verify`, ardından README'deki doğrudan CLI ile ilk kurulum (realm mevcut değilse), `docker compose up -d --build` ve `python scripts/smoke.py` ve `python scripts/keycloak_smoke.py` ve `python scripts/user_smoke.py`. CI ayrıca WireMock, Redis Testcontainers ve atılabilir DB'de `python scripts/smoke.py --recovery` çalıştırır. CI Keycloak kalıcılığını ayrıca `--recreate` ile doğrular.
+
+
+## Bağımsız JPA eğitim servisi
+
+- `jpa-lab-service` klasik layered architecture ile Spring Data JPA/Hibernate kullanır; mevcut JdbcTemplate
+  business servislerinden bağımsızdır. Kendi Compose projesi, veritabanı ve volume'u vardır.
+- Diğer servislerle HTTP/Kafka bağlantısı, Keycloak bağımlılığı veya ortak veritabanı ekleme.
+- Varsayılan host portu 28280 (loopback); `JPA_LAB_PORT` ile değiştirilebilir. Mevcut portlara dokunma.
+- Flyway schema + örnek veri; Hibernate ddl-auto validate, open-in-view false; DTO mapping transaction içinde.
+- Başlangıç kodu doğru çalışan baseline olmalı. Kullanıcı ayrıca istediğinde N+1 veya transaction hatası senaryoları
+  oluştur; bu hataları normal akışa habersiz ekleme.
+- Ayrı README ve doğrudan Docker CLI kullan; özel yönetim scripti ekleme.

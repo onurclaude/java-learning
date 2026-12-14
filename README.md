@@ -488,3 +488,10 @@ Mevcut: dört business service + gateway, DB, Kafka, outbox, Saga, CQRS-lite, Re
 Sonraki: Debezium CDC, full CQRS async projection, ArchUnit, tail sampling, genişletilmiş failure testleri, Alertmanager, güvenli CI/deploy. CI ayrıca iki kullanıcı izolasyonu, Kafka kesintisi ve stale Saga replay testlerini çalıştırır. `python scripts/smoke.py --recovery` sadece atılabilir test DB'sinde çalıştırılmalıdır; test bilinçli olarak sipariş durumunu değiştirir.
 Her push için GitHub Actions Microservices CI Maven, Testcontainers, Compose ve smoke testlerini çalıştırır. En güncel commit için Actions sonucunu kontrol edin; bu bir production-ready sistem değildir.
 
+
+
+## Bağımsız JPA eğitim servisi
+
+`jpa-lab-service` kendi PostgreSQL veritabanı ve ayrı Compose projesiyle çalışır. Mevcut Gateway, Keycloak CLI,
+Kafka, Redis ve business servislerden bağımsızdır. Ayrıntılar, ilişkiler ve API örnekleri:
+[jpa-lab-service/README.md](jpa-lab-service/README.md).

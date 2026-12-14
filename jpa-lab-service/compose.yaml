@@ -1,0 +1,38 @@
+name: java-learning-jpa
+services:
+  jpa-lab-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: jpalab
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: ${JPA_DB_PASSWORD:-lab}
+    volumes:
+      - jpa-lab-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "lab", "-d", "jpalab"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  jpa-lab-service:
+    build:
+      context: ..
+      dockerfile: jpa-lab-service/Dockerfile
+    image: java-learning/jpa-lab-service:local
+    environment:
+      DB_URL: jdbc:postgresql://jpa-lab-db:5432/jpalab
+      DB_PASSWORD: ${JPA_DB_PASSWORD:-lab}
+      JPA_SQL_LOG: ${JPA_SQL_LOG:-DEBUG}
+      JPA_STATISTICS: ${JPA_STATISTICS:-true}
+    ports:
+      - "127.0.0.1:${JPA_LAB_PORT:-28280}:8080"
+    depends_on:
+      jpa-lab-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+volumes:
+  jpa-lab-data:
