@@ -342,6 +342,105 @@ YAML ve JSON 2 boşlukla yazılır.
 - Observability: agent -> OTel Collector -> Jaeger/Loki; Micrometer -> Prometheus -> Grafana. Outbox pending/publish, Saga recovery ve cache hata metrikleri için Prometheus alert kuralları var; Alertmanager teslimatı yok. Sampling local %100; production ayarı değil.
 - Security: JWT signature/issuer ve USER/ADMIN RBAC Gateway ve tüm business servislerde; lab realm password grant yalnızca yerel demo. Order/Payment ownership JWT sub ile doğrulanır; internal fiyat endpoint'i de JWT gerektirir. Kafka/DB trusted network varsayımıyla çalışır. Tenant authorization, audience validation, mTLS, gerçek secret yönetimi eklenmedi.
 
+## mTLS — mevcut durum ve doğru uygulama örneği
+
+Mevcut Order -> Product iletişimi HTTP + kullanıcı JWT'sidir; mTLS **uygulanmış değildir**.
+Aşağıdaki örnek Spring Boot 3.4 ve OpenFeign ile mTLS'in nasıl uygulanacağını gösterir. Çalışan Compose
+konfigürasyonu değiştirilmemiştir; bu örnek tek başına hazır bir deployment değildir.
+
+### Product Service (sunucu)
+
+```yaml
+server:
+  port: 8443
+  ssl:
+    enabled: true
+    client-auth: need
+    key-store: file:/certs/product.p12
+    key-store-type: PKCS12
+    key-store-password: ${PRODUCT_KEYSTORE_PASSWORD}
+    trust-store: file:/certs/product-trust.p12
+    trust-store-type: PKCS12
+    trust-store-password: ${PRODUCT_TRUSTSTORE_PASSWORD}
+```
+
+`client-auth: need` geçerli istemci sertifikasını zorunlu kılar. Product sertifikasının SAN alanında
+`product-service` bulunmalı. Product truststore yalnızca izin verilen istemci sertifikalarına veya uygun CA'ya
+güvenmeli; ortak CA kullanılıyorsa servis kimliği yetkilendirmesi ayrıca yapılmalıdır.
+
+### Order Service (istemci)
+
+```yaml
+spring:
+  ssl:
+    bundle:
+      jks:
+        order:
+          keystore:
+            location: file:/certs/order.p12
+            type: PKCS12
+            password: ${ORDER_KEYSTORE_PASSWORD}
+          truststore:
+            location: file:/certs/order-trust.p12
+            type: PKCS12
+            password: ${ORDER_TRUSTSTORE_PASSWORD}
+```
+
+```java
+import feign.Client;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import org.springframework.boot.ssl.SslBundles;
+import org.springframework.context.annotation.Bean;
+
+public class ProductFeignTlsConfig {
+
+    @Bean
+    public Client productFeignClient(SslBundles sslBundles) {
+        SSLContext sslContext = sslBundles
+                .getBundle("order")
+                .createSslContext();
+
+        return new Client.Default(
+                sslContext.getSocketFactory(),
+                HttpsURLConnection.getDefaultHostnameVerifier()
+        );
+    }
+}
+```
+
+Bu sınıf sadece Product Feign client konfigürasyonu olarak verilir; genel component scan'e dahil edilmez.
+Mevcut Authorization header ve ortam değişkeni korunur:
+
+```java
+@FeignClient(
+        name = "product",
+        url = "${PRODUCT_URL}",
+        configuration = ProductFeignTlsConfig.class
+)
+public interface ProductClient {
+
+    @GetMapping("/internal/products/{id}")
+    ProductResponse get(
+            @PathVariable("id") long id,
+            @RequestHeader("Authorization") String authorization
+    );
+}
+```
+
+mTLS kullanılırken `PRODUCT_URL=https://product-service:8443` ayarlanır. Sertifikalar uygulama image'ına
+ve Git'e konmaz; Docker read-only mount ve ayrı parolalar kullanılır. Sertifika üretimi Java'nın resmi
+`keytool` CLI'siyle yapılabilir; özel bootstrap scripti gerekmez.
+
+Product'ın ana portu mTLS'e geçirilirse Gateway'in Product bağlantısı da istemci sertifikası gerektirir.
+Prometheus scrape ve healthcheck için ayrı, korunan management portu veya uygun TLS ayarları gerekir.
+Sertifika zinciri, hostname verification, JWT ve yetkilendirme korunmalıdır.
+Geçerli istemci sertifikasıyla başarı ve sertifikasız/güvenilmeyen sertifikayla bağlantı reddi test edilmeden
+mTLS tamamlandı denmez.
+
+Referans: [Spring Boot 3.4 SSL bundles](https://docs.spring.io/spring-boot/3.4/reference/features/ssl.html),
+[Spring Cloud OpenFeign](https://docs.spring.io/spring-cloud-openfeign/reference/spring-cloud-openfeign.html).
+
 ## Operasyon ve hata kurtarma
 
 - Mevcut kurulumdan geçişte `docker compose stop api-gateway order-service product-service payment-service user-service` ardından `git pull` ve `docker compose up -d --build` kullan. Flyway migration'ları verileri korur. Keycloak CLI adımlarını tekrarlama; volume silme.

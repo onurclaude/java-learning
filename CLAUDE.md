@@ -37,6 +37,9 @@ Her kod doğru formatlanmış yazılmalı; commit'ten önce IntelliJ `Ctrl+Alt+L
 - Tek satırda birden fazla ifade, metot gövdesi veya sınıf yazma.
 - Uzun parametre listeleri, zincirleme çağrılar ve ternary ifadeleri alt satırlara bölünür.
 - SQL gibi uzun string'ler sırf satır sınırı için parçalanmaz.
+- Sohbette ve README'deki Java örneklerinde de aynı 4 boşluk, satır sınırı ve çok satırlı formatı kullan.
+- Mevcut örneklerde JWT Authorization header'ını ve ortam bazlı URL konfigürasyonunu kaybetme.
+- mTLS mevcut projede uygulanmış değildir; README'deki örneği aktif yapılandırma gibi sunma.
 
 ## Keycloak
 
